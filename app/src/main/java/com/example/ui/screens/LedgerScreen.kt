@@ -87,10 +87,18 @@ fun LedgerScreen(
     }
 
     val totalIn = remember(filteredList) {
-        filteredList.filter { it.parsedType.cashMultiplier > 0L }.sumOf { it.amount }
+        filteredList.filter { tx ->
+            val incomingTransfer = tx.parsedType == com.example.data.TxType.TRANSFERT &&
+                tx.note?.contains("azo", ignoreCase = true) == true
+            if (incomingTransfer) false else tx.parsedType.cashMultiplier > 0L
+        }.sumOf { it.amount }
     }
     val totalOut = remember(filteredList) {
-        filteredList.filter { it.parsedType.cashMultiplier < 0L }.sumOf { it.amount }
+        filteredList.filter { tx ->
+            val incomingTransfer = tx.parsedType == com.example.data.TxType.TRANSFERT &&
+                tx.note?.contains("azo", ignoreCase = true) == true
+            if (incomingTransfer) true else tx.parsedType.cashMultiplier < 0L
+        }.sumOf { it.amount }
     }
     val totalComm = remember(filteredList) {
         filteredList.sumOf { it.commission }

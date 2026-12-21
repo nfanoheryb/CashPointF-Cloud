@@ -24,7 +24,9 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PhonelinkOff
+import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.Store
+import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -74,6 +76,8 @@ fun SettingsScreen(
     ) -> Unit,
     onChangePassword: (oldPass: String, newPass: String, confirmPass: String, onDone: () -> Unit) -> Unit,
     onDisconnectOtherDevice: (String) -> Unit,
+    onOpenSmsImport: () -> Unit,
+    onOpenTariffTable: () -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -296,6 +300,51 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            }
+        }
+
+        // Tools Card (SMS & Tariff Tables)
+        item {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Fitaovana CashPoint",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(
+                            onClick = onOpenSmsImport,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("settings_open_sms_button")
+                        ) {
+                            Icon(Icons.Filled.Sms, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Hamaky SMS")
+                        }
+                        OutlinedButton(
+                            onClick = onOpenTariffTable,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("settings_open_tariff_button")
+                        ) {
+                            Icon(Icons.Filled.TableChart, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Hanova Tarifa", maxLines = 1)
+                        }
+                    }
                 }
             }
         }

@@ -9,6 +9,8 @@ import com.example.data.CashTransaction
 import com.example.data.DailyClosing
 import com.example.data.DeviceSession
 import com.example.data.PasswordHasher
+import com.example.data.TariffConfig
+import com.example.data.TariffTables
 import com.example.data.TxType
 import com.example.data.UiState
 import com.example.data.UserAccount
@@ -69,6 +71,9 @@ class CashPointViewModel(
 
     private val _closings = MutableStateFlow<UiState<List<DailyClosing>>>(UiState.Loading)
     val closings: StateFlow<UiState<List<DailyClosing>>> = _closings.asStateFlow()
+
+    private val _tariffConfig = MutableStateFlow(TariffTables.defaultConfig())
+    val tariffConfig: StateFlow<TariffConfig> = _tariffConfig.asStateFlow()
 
     val balances: StateFlow<WalletBalances> = combine(_account, _transactions) { acc, txState ->
         val list = if (txState is UiState.Success) txState.data else emptyList()
@@ -288,6 +293,16 @@ class CashPointViewModel(
                 }
                 .collect { _closings.value = it }
         }
+
+        // 6. Editable tariff tables stream (auto-syncs across both phones)
+        dataJobs += viewModelScope.launch {
+            repository.observeTariffs(currentUserId)
+                .catch { error ->
+                    if (isPureCancellation(error)) throw error
+                    Log.w("CashPointVM", "Tariff observer error", unwrapFirestoreError(error))
+                }
+                .collect { config -> _tariffConfig.value = config }
+        }
     }
 
     fun stopLiveObservers() {
@@ -329,6 +344,7 @@ class CashPointViewModel(
                 commission = commission,
                 note = note,
                 smsRef = smsRef,
+                tariffConfig = _tariffConfig.value,
             )
             _isBusy.value = false
             res.fold(
@@ -341,6 +357,55 @@ class CashPointViewModel(
                 }
             )
         }
+    }
+
+    fun importSmsTransactions(
+        items: List<com.example.data.ParsedSmsTransaction>,
+        onDone: (Int) -> Unit = {},
+    ) {
+        if (items.isEmpty()) return
+        val accId = _account.value?.accountId ?: "CPF-CLOUD"
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.importParsedSmsTransactions(
+                items = items,
+                accountId = accId,
+                deviceId = currentDeviceId,
+                tariffConfig = _tariffConfig.value,
+            )
+            _isBusy.value = false
+            res.fold(
+                onSuccess = { count ->
+                    _feedbackMessage.value = "SMS $count voatahiry ao amin'ny cloud!"
+                    onDone(count)
+                },
+                onFailure = { error ->
+                    _feedbackMessage.value = error.localizedMessage ?: "Tsy tafiditra ireo SMS."
+                }
+            )
+        }
+    }
+
+    fun saveTariffConfig(config: TariffConfig, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.saveTariffs(config)
+            _isBusy.value = false
+            res.fold(
+                onSuccess = {
+                    _tariffConfig.value = config
+                    _feedbackMessage.value = "Voatahiry tao amin'ny cloud ny tarifa vaovao!"
+                    onDone()
+                },
+                onFailure = { error ->
+                    _feedbackMessage.value = error.localizedMessage ?: "Tsy voatahiry ny tarifa."
+                }
+            )
+        }
+    }
+
+    fun resetTariffConfig(onDone: () -> Unit = {}) {
+        saveTariffConfig(TariffTables.defaultConfig(), onDone)
     }
 
     fun deleteTransaction(txId: String, onDone: () -> Unit) {

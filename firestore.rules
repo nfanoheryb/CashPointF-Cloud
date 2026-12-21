@@ -72,7 +72,7 @@ service cloud.firestore {
       return data.userId is string && data.userId == userId &&
         data.dateKey is string && data.dateKey.size() == 10 && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
         data.operator in ['MVOLA', 'ORANGE', 'AIRTEL', 'CASH'] &&
-        data.txType in ['DEPOT', 'RETRAIT', 'TRANSFERT', 'CREDIT'] &&
+        data.txType in ['DEPOT', 'RETRAIT', 'TRANSFERT', 'CREDIT', 'JIRAMA'] &&
         data.customerRef is string && data.customerRef.size() <= 60 &&
         (data.amount is int || data.amount is float) && data.amount > 0 && data.amount <= 500000000 &&
         isValidMoney(data.commission, 50000000) &&
@@ -81,6 +81,9 @@ service cloud.firestore {
         isValidTimestampNowOrPast(data.updatedAt) &&
         (!('note' in data) || (data.note is string && data.note.size() <= 160)) &&
         (!('smsRef' in data) || (data.smsRef is string && data.smsRef.size() <= 60)) &&
+        (!('smsTime' in data) || (data.smsTime is string && data.smsTime.size() <= 16)) &&
+        (!('balanceAfter' in data) || isValidMoney(data.balanceAfter, 10000000000)) &&
+        (!('frais' in data) || isValidMoney(data.frais, 50000000)) &&
         (!('internalNetDelta' in data) || isValidSignedMoney(data.internalNetDelta, 500000000)) &&
         (!('internalAuditRate' in data) || ((data.internalAuditRate is int || data.internalAuditRate is float) && data.internalAuditRate >= 0 && data.internalAuditRate <= 100)) &&
         (!('internalReserve' in data) || isValidMoney(data.internalReserve, 50000000)) &&
@@ -150,14 +153,14 @@ service cloud.firestore {
       allow create: if isOwner(userId) &&
         isValidId(txId) &&
         incoming().keys().hasAll(['userId', 'dateKey', 'operator', 'txType', 'customerRef', 'amount', 'commission', 'deviceId', 'createdAt', 'updatedAt']) &&
-        incoming().keys().hasOnly(['userId', 'dateKey', 'operator', 'txType', 'customerRef', 'amount', 'commission', 'note', 'smsRef', 'internalNetDelta', 'internalAuditRate', 'internalReserve', 'internalBatchCode', 'internalFormulaHash', 'internalSyncFlag', 'deviceId', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'dateKey', 'operator', 'txType', 'customerRef', 'amount', 'commission', 'note', 'smsRef', 'smsTime', 'balanceAfter', 'frais', 'internalNetDelta', 'internalAuditRate', 'internalReserve', 'internalBatchCode', 'internalFormulaHash', 'internalSyncFlag', 'deviceId', 'createdAt', 'updatedAt']) &&
         isValidTransaction(incoming(), userId);
 
       allow update: if isOwner(userId) &&
         isValidTransaction(incoming(), userId) &&
         incoming().userId == existing().userId &&
         incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['dateKey', 'operator', 'txType', 'customerRef', 'amount', 'commission', 'note', 'smsRef', 'internalNetDelta', 'internalAuditRate', 'internalReserve', 'internalBatchCode', 'internalFormulaHash', 'internalSyncFlag', 'deviceId', 'updatedAt']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['dateKey', 'operator', 'txType', 'customerRef', 'amount', 'commission', 'note', 'smsRef', 'smsTime', 'balanceAfter', 'frais', 'internalNetDelta', 'internalAuditRate', 'internalReserve', 'internalBatchCode', 'internalFormulaHash', 'internalSyncFlag', 'deviceId', 'updatedAt']);
 
       allow delete: if isOwner(userId) && isValidId(txId);
     }
@@ -182,6 +185,31 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly(['countedCash', 'countedMvola', 'countedAirtel', 'countedOrange', 'totalCommission', 'variance', 'note', 'updatedAt']);
 
       allow delete: if isOwner(userId) && isValidId(dateKey);
+    }
+
+    // --- Editable Tariff Tables (Send/Withdraw & JIRAMA) ---
+    match /users/{userId}/settings/{docId} {
+      allow get: if isOwner(userId) && isValidId(docId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+        docId == 'tariffs' &&
+        incoming().keys().hasAll(['userId', 'sendWithdrawTiers', 'jiramaTiers', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'sendWithdrawTiers', 'jiramaTiers', 'updatedAt']) &&
+        incoming().userId == userId &&
+        incoming().sendWithdrawTiers is list && incoming().sendWithdrawTiers.size() <= 50 &&
+        incoming().jiramaTiers is list && incoming().jiramaTiers.size() <= 50 &&
+        isValidTimestampNowOrPast(incoming().updatedAt);
+
+      allow update: if isOwner(userId) &&
+        docId == 'tariffs' &&
+        incoming().keys().hasOnly(['userId', 'sendWithdrawTiers', 'jiramaTiers', 'updatedAt']) &&
+        incoming().userId == existing().userId &&
+        incoming().sendWithdrawTiers is list && incoming().sendWithdrawTiers.size() <= 50 &&
+        incoming().jiramaTiers is list && incoming().jiramaTiers.size() <= 50 &&
+        isValidTimestampNowOrPast(incoming().updatedAt);
+
+      allow delete: if isOwner(userId) && isValidId(docId);
     }
   }
 }

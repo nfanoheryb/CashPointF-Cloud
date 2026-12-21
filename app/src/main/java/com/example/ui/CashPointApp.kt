@@ -51,6 +51,8 @@ import com.example.ui.screens.DeviceRevokedScreen
 import com.example.ui.screens.LedgerScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SetupLinkedAccountScreen
+import com.example.ui.screens.SmsImportScreen
+import com.example.ui.screens.TariffTableScreen
 import com.example.ui.screens.TransactionEditorSheet
 import com.example.ui.screens.UnlockAccountScreen
 import com.example.ui.viewmodel.AccountGateState
@@ -85,6 +87,7 @@ fun AuthenticatedCashPointApp(
     val transactionsState by viewModel.transactions.collectAsStateWithLifecycle()
     val activeDevicesState by viewModel.activeDevices.collectAsStateWithLifecycle()
     val closingsState by viewModel.closings.collectAsStateWithLifecycle()
+    val tariffConfig by viewModel.tariffConfig.collectAsStateWithLifecycle()
     val balances by viewModel.balances.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -145,10 +148,13 @@ fun AuthenticatedCashPointApp(
         is AccountGateState.Unlocked -> {
             var currentTab by remember { mutableStateOf(AppTab.HOME) }
             var showEditor by remember { mutableStateOf(false) }
+            var showSmsImport by remember { mutableStateOf(false) }
+            var showTariffTable by remember { mutableStateOf(false) }
             var editingTx by remember { mutableStateOf<CashTransaction?>(null) }
             var initialType by remember { mutableStateOf(TxType.DEPOT) }
 
             val activeDeviceCount = (activeDevicesState as? UiState.Success)?.data?.size ?: 1
+            val existingTxList = (transactionsState as? UiState.Success)?.data ?: emptyList()
 
             val openAddSheet: (TxType) -> Unit = { type ->
                 editingTx = null
@@ -167,7 +173,7 @@ fun AuthenticatedCashPointApp(
                 Scaffold(
                     snackbarHost = { SnackbarHost(snackbarHostState) },
                     floatingActionButton = {
-                        if (currentTab == AppTab.HOME || currentTab == AppTab.LEDGER) {
+                        if (!showSmsImport && !showTariffTable && (currentTab == AppTab.HOME || currentTab == AppTab.LEDGER)) {
                             ExtendedFloatingActionButton(
                                 onClick = { openAddSheet(TxType.DEPOT) },
                                 icon = { Icon(Icons.Filled.Add, contentDescription = "Hanampy") },
@@ -232,7 +238,9 @@ fun AuthenticatedCashPointApp(
                                     transactionsState = transactionsState,
                                     onQuickAdd = openAddSheet,
                                     onTransactionClick = openEditSheet,
-                                    onSeeAllClick = { currentTab = AppTab.LEDGER }
+                                    onSeeAllClick = { currentTab = AppTab.LEDGER },
+                                    onOpenSmsImport = { showSmsImport = true },
+                                    onOpenTariffTable = { showTariffTable = true },
                                 )
                                 AppTab.LEDGER -> LedgerScreen(
                                     transactionsState = transactionsState,
@@ -253,11 +261,36 @@ fun AuthenticatedCashPointApp(
                                     onUpdateShopAndOpenings = viewModel::updateShopAndOpenings,
                                     onChangePassword = viewModel::changePassword,
                                     onDisconnectOtherDevice = viewModel::disconnectOtherDevice,
+                                    onOpenSmsImport = { showSmsImport = true },
+                                    onOpenTariffTable = { showTariffTable = true },
                                     onSignOut = signOutAction
                                 )
                             }
                         }
                     }
+                }
+
+                if (showSmsImport) {
+                    SmsImportScreen(
+                        existingTransactions = existingTxList,
+                        isBusy = isBusy,
+                        onImportSelected = { items ->
+                            viewModel.importSmsTransactions(items) { count ->
+                                if (count > 0) showSmsImport = false
+                            }
+                        },
+                        onBack = { showSmsImport = false }
+                    )
+                }
+
+                if (showTariffTable) {
+                    TariffTableScreen(
+                        tariffConfig = tariffConfig,
+                        isBusy = isBusy,
+                        onSaveTariffs = viewModel::saveTariffConfig,
+                        onResetTariffs = viewModel::resetTariffConfig,
+                        onBack = { showTariffTable = false }
+                    )
                 }
 
                 if (showEditor) {

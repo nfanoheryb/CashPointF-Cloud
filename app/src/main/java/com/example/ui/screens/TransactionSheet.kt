@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -133,16 +135,15 @@ fun TransactionEditorSheet(
 
             // Type Selector
             Text("Karazany", style = MaterialTheme.typography.labelLarge)
-            Row(
+            LazyRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                TxType.entries.forEach { type ->
+                items(TxType.entries) { type ->
                     FilterChip(
                         selected = selectedType == type,
                         onClick = { selectedType = type },
                         label = { Text(type.label, maxLines = 1) },
-                        modifier = Modifier.weight(1f)
                     )
                 }
             }

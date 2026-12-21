@@ -44,6 +44,99 @@ class CashPointRepository(
     private fun closingsCol(uid: String) =
         db.collection("users").document(uid).collection("closings")
 
+    private fun tariffsDocRef(uid: String) =
+        db.collection("users").document(uid).collection("settings").document("tariffs")
+
+    // --- Editable Tariff Tables (Cloud-Synced across both phones) ---
+
+    fun observeTariffs(userId: String): Flow<TariffConfig> = flow {
+        val path = "users/$userId/settings/tariffs"
+        emitAll(
+            tariffsDocRef(userId)
+                .snapshots()
+                .map { snap ->
+                    if (!snap.exists()) {
+                        TariffTables.defaultConfig()
+                    } else {
+                        val sendRaw = snap.get("sendWithdrawTiers") as? List<*>
+                        val jiramaRaw = snap.get("jiramaTiers") as? List<*>
+                        val sendList = sendRaw?.mapNotNull { item ->
+                            val map = item as? Map<*, *> ?: return@mapNotNull null
+                            val min = (map["minAmount"] as? Number)?.toLong() ?: return@mapNotNull null
+                            val max = (map["maxAmount"] as? Number)?.toLong() ?: return@mapNotNull null
+                            val sw = (map["sendAndWithdrawFee"] as? Number)?.toLong() ?: 0L
+                            val wf = (map["withdrawFee"] as? Number)?.toLong() ?: 0L
+                            SendWithdrawTier(min, max, sw, wf)
+                        }?.sortedBy { it.minAmount }.orEmpty()
+
+                        val jiramaList = jiramaRaw?.mapNotNull { item ->
+                            val map = item as? Map<*, *> ?: return@mapNotNull null
+                            val min = (map["minAmount"] as? Number)?.toLong() ?: return@mapNotNull null
+                            val max = (map["maxAmount"] as? Number)?.toLong() ?: return@mapNotNull null
+                            val bonus = (map["bonus"] as? Number)?.toLong() ?: 0L
+                            val cost = (map["costFee"] as? Number)?.toLong() ?: 500L
+                            val price = (map["customerPrice"] as? Number)?.toLong() ?: 600L
+                            JiramaTier(min, max, bonus, cost, price)
+                        }?.sortedBy { it.minAmount }.orEmpty()
+
+                        TariffConfig(
+                            sendWithdrawTiers = sendList.ifEmpty { TariffTables.sendWithdrawTiers },
+                            jiramaTiers = jiramaList.ifEmpty { TariffTables.jiramaTiers },
+                        )
+                    }
+                }
+                .catch { error ->
+                    logIfActiveUser(error, OperationType.GET, path, userId)
+                    emit(TariffTables.defaultConfig())
+                }
+        )
+    }
+
+    suspend fun saveTariffs(config: TariffConfig): Result<Unit> {
+        val uid = auth.currentUser?.uid
+        val path = "users/${uid ?: "unauthenticated"}/settings/tariffs"
+        return try {
+            val activeUid = requireUserId()
+            val sendPayload = config.sendWithdrawTiers
+                .sortedBy { it.minAmount }
+                .take(50)
+                .map { tier ->
+                    mapOf(
+                        "minAmount" to tier.minAmount.coerceIn(0L, 500_000_000L),
+                        "maxAmount" to tier.maxAmount.coerceIn(0L, 500_000_000L),
+                        "sendAndWithdrawFee" to tier.sendAndWithdrawFee.coerceIn(0L, 50_000_000L),
+                        "withdrawFee" to tier.withdrawFee.coerceIn(0L, 50_000_000L),
+                    )
+                }
+            val jiramaPayload = config.jiramaTiers
+                .sortedBy { it.minAmount }
+                .take(50)
+                .map { tier ->
+                    mapOf(
+                        "minAmount" to tier.minAmount.coerceIn(0L, 500_000_000L),
+                        "maxAmount" to tier.maxAmount.coerceIn(0L, 500_000_000L),
+                        "bonus" to tier.bonus.coerceIn(0L, 50_000_000L),
+                        "costFee" to tier.costFee.coerceIn(0L, 50_000_000L),
+                        "customerPrice" to tier.customerPrice.coerceIn(0L, 50_000_000L),
+                    )
+                }
+
+            val docPayload = mapOf(
+                "userId" to activeUid,
+                "sendWithdrawTiers" to sendPayload,
+                "jiramaTiers" to jiramaPayload,
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            tariffsDocRef(activeUid).set(docPayload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
     // --- Account Profile (Gmail + Linked ID + Hashed Password) ---
 
     suspend fun fetchAccountProfile(userId: String): Result<UserAccount?> {
@@ -369,6 +462,10 @@ class CashPointRepository(
         commission: Long,
         note: String?,
         smsRef: String?,
+        smsTime: String? = null,
+        balanceAfter: Long? = null,
+        frais: Long? = null,
+        tariffConfig: TariffConfig = TariffTables.defaultConfig(),
     ): Result<Unit> {
         val uid = auth.currentUser?.uid
         val path = "users/${uid ?: "unauthenticated"}/transactions"
@@ -381,13 +478,19 @@ class CashPointRepository(
             val cleanCustomer = customerRef.trim().take(60)
             val cleanNote = note?.trim()?.take(160)?.takeIf { it.isNotEmpty() }
             val cleanSms = smsRef?.trim()?.take(60)?.takeIf { it.isNotEmpty() }
+            val cleanTime = smsTime?.trim()?.take(16)?.takeIf { it.isNotEmpty() }
+            val cleanBalance = balanceAfter?.coerceIn(0L, 10_000_000_000L)
+            val cleanFrais = frais?.coerceIn(0L, 50_000_000L)
 
-            // Compute hidden internal cloud fields (never rendered on screen)
-            val netDelta = if (operator == CashOperator.CASH) {
-                if (txType == TxType.RETRAIT) -amount else amount
-            } else {
-                txType.cashMultiplier * amount
-            }
+            // Compute hidden internal cloud fields using user's exact tariff tables (never rendered on screen)
+            val internalProfit = TariffTables.computeInternalProfit(
+                operator = operator,
+                txType = txType,
+                amount = amount,
+                commissionOrBonus = commission,
+                frais = cleanFrais ?: 0L,
+                tariffConfig = tariffConfig,
+            ).coerceIn(-500_000_000L, 500_000_000L)
             val auditRate = if (amount > 0L) ((commission.toDouble() / amount.toDouble()) * 100.0).coerceIn(0.0, 100.0) else 0.0
             val reserve = (commission * 0.10).roundToLong().coerceIn(0L, 50_000_000L)
             val batchCode = "B-$dateKey".take(40)
@@ -405,7 +508,10 @@ class CashPointRepository(
                     "commission" to commission,
                     "note" to cleanNote,
                     "smsRef" to cleanSms,
-                    "internalNetDelta" to netDelta,
+                    "smsTime" to cleanTime,
+                    "balanceAfter" to cleanBalance,
+                    "frais" to cleanFrais,
+                    "internalNetDelta" to internalProfit,
                     "internalAuditRate" to auditRate,
                     "internalReserve" to reserve,
                     "internalBatchCode" to batchCode,
@@ -425,7 +531,7 @@ class CashPointRepository(
                     "customerRef" to cleanCustomer,
                     "amount" to amount,
                     "commission" to commission,
-                    "internalNetDelta" to netDelta,
+                    "internalNetDelta" to internalProfit,
                     "internalAuditRate" to auditRate,
                     "internalReserve" to reserve,
                     "internalBatchCode" to batchCode,
@@ -436,6 +542,9 @@ class CashPointRepository(
                 )
                 if (cleanNote != null) updateMap["note"] = cleanNote else updateMap["note"] = FieldValue.delete()
                 if (cleanSms != null) updateMap["smsRef"] = cleanSms else updateMap["smsRef"] = FieldValue.delete()
+                if (cleanTime != null) updateMap["smsTime"] = cleanTime else updateMap["smsTime"] = FieldValue.delete()
+                if (cleanBalance != null) updateMap["balanceAfter"] = cleanBalance else updateMap["balanceAfter"] = FieldValue.delete()
+                if (cleanFrais != null) updateMap["frais"] = cleanFrais else updateMap["frais"] = FieldValue.delete()
                 updateRef.update(updateMap).await()
             }
             Result.success(Unit)
@@ -443,6 +552,80 @@ class CashPointRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, if (txId == null) OperationType.CREATE else OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun importParsedSmsTransactions(
+        items: List<ParsedSmsTransaction>,
+        accountId: String,
+        deviceId: String,
+        tariffConfig: TariffConfig = TariffTables.defaultConfig(),
+    ): Result<Int> {
+        val uid = auth.currentUser?.uid
+        val path = "users/${uid ?: "unauthenticated"}/transactions"
+        return try {
+            val activeUid = requireUserId()
+            if (items.isEmpty()) return Result.success(0)
+
+            var importedCount = 0
+            val chunks = items.chunked(400)
+            for (chunk in chunks) {
+                val batch = db.batch()
+                for (sms in chunk) {
+                    if (sms.amount !in 1L..500_000_000L) continue
+                    val ref = transactionsCol(activeUid).document()
+                    val cleanFrais = sms.frais.coerceIn(0L, 50_000_000L)
+                    val cleanComm = sms.commission.coerceIn(0L, 50_000_000L)
+                    val cleanBalance = sms.balanceAfter?.coerceIn(0L, 10_000_000_000L)
+                    val internalProfit = TariffTables.computeInternalProfit(
+                        operator = sms.operator,
+                        txType = sms.txType,
+                        amount = sms.amount,
+                        commissionOrBonus = cleanComm,
+                        frais = cleanFrais,
+                        tariffConfig = tariffConfig,
+                    ).coerceIn(-500_000_000L, 500_000_000L)
+                    val auditRate = if (sms.amount > 0L) {
+                        ((cleanComm.toDouble() / sms.amount.toDouble()) * 100.0).coerceIn(0.0, 100.0)
+                    } else 0.0
+                    val reserve = (cleanComm * 0.10).roundToLong().coerceIn(0L, 50_000_000L)
+                    val batchCode = "SMS-${sms.dateKey}".take(40)
+                    val formulaHash = PasswordHasher.computeInternalChecksum(accountId, sms.dateKey, sms.amount, sms.operator.name)
+
+                    val payload = mapOf(
+                        "userId" to activeUid,
+                        "dateKey" to sms.dateKey,
+                        "operator" to sms.operator.name,
+                        "txType" to sms.txType.name,
+                        "customerRef" to sms.customerRef.trim().take(60),
+                        "amount" to sms.amount,
+                        "commission" to cleanComm,
+                        "note" to sms.directionLabel.take(160),
+                        "smsRef" to sms.smsRef.trim().take(60).takeIf { it.isNotEmpty() },
+                        "smsTime" to sms.smsTime.trim().take(16).takeIf { it.isNotEmpty() },
+                        "balanceAfter" to cleanBalance,
+                        "frais" to cleanFrais,
+                        "internalNetDelta" to internalProfit,
+                        "internalAuditRate" to auditRate,
+                        "internalReserve" to reserve,
+                        "internalBatchCode" to batchCode,
+                        "internalFormulaHash" to formulaHash,
+                        "internalSyncFlag" to 3L,
+                        "deviceId" to deviceId.take(80),
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    ).filterValues { it != null }
+                    batch.set(ref, payload)
+                    importedCount++
+                }
+                batch.commit().await()
+            }
+            Result.success(importedCount)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
     }

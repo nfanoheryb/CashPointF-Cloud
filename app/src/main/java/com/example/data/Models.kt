@@ -29,7 +29,9 @@ enum class TxType(val label: String, val cashMultiplier: Long, val floatMultipli
     // Transfer: cash received (+Cash), float sent (-Float)
     TRANSFERT("Transfert", +1L, -1L),
     // Airtime / Credit purchase: cash received (+Cash), float spent (-Float)
-    CREDIT("Crédit", +1L, -1L);
+    CREDIT("Crédit", +1L, -1L),
+    // JIRAMA electricity bill payment: cash received (+Cash), float spent (-Float)
+    JIRAMA("JIRAMA", +1L, -1L);
 
     companion object {
         fun fromRaw(raw: String): TxType =
@@ -86,6 +88,9 @@ data class CashTransaction(
     val commission: Long = 0L,
     val note: String? = null,
     val smsRef: String? = null,
+    val smsTime: String? = null,
+    val balanceAfter: Long? = null,
+    val frais: Long? = null,
     // Hidden internal cloud calculation fields — NEVER displayed in UI
     val internalNetDelta: Long? = null,
     val internalAuditRate: Double? = null,
@@ -175,8 +180,12 @@ fun computeBalances(
         if (op == CashOperator.CASH) {
             cash += if (type == TxType.RETRAIT) -tx.amount else tx.amount
         } else {
-            cash += type.cashMultiplier * tx.amount
-            val floatDelta = type.floatMultiplier * tx.amount
+            val isIncomingTransfer = type == TxType.TRANSFERT &&
+                tx.note?.contains("azo", ignoreCase = true) == true
+            val cashMult = if (isIncomingTransfer) -1L else type.cashMultiplier
+            val floatMult = if (isIncomingTransfer) +1L else type.floatMultiplier
+            cash += cashMult * tx.amount
+            val floatDelta = floatMult * tx.amount
             when (op) {
                 CashOperator.MVOLA -> mvola += floatDelta
                 CashOperator.ORANGE -> orange += floatDelta
@@ -189,7 +198,10 @@ fun computeBalances(
         if (isToday) {
             todayCommission += tx.commission
             todayCount += 1
-            if (type.cashMultiplier > 0L) todayInflow += tx.amount else todayOutflow += tx.amount
+            val isIncomingTransfer = type == TxType.TRANSFERT &&
+                tx.note?.contains("azo", ignoreCase = true) == true
+            val effectiveCashMult = if (isIncomingTransfer) -1L else type.cashMultiplier
+            if (effectiveCashMult > 0L) todayInflow += tx.amount else todayOutflow += tx.amount
         }
     }
 

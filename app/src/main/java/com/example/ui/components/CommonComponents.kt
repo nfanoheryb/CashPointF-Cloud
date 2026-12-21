@@ -171,7 +171,9 @@ fun TransactionRowCard(
 ) {
     val op = transaction.parsedOperator
     val type = transaction.parsedType
-    val isCashIn = type.cashMultiplier > 0L
+    val isIncomingTransfer = type == TxType.TRANSFERT &&
+        transaction.note?.contains("azo", ignoreCase = true) == true
+    val isCashIn = if (isIncomingTransfer) false else type.cashMultiplier > 0L
 
     Surface(
         modifier = modifier
@@ -205,7 +207,7 @@ fun TransactionRowCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = formatShortTime(transaction.createdAt),
+                        text = transaction.smsTime?.takeIf { it.isNotBlank() } ?: formatShortTime(transaction.createdAt),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -219,6 +221,7 @@ fun TransactionRowCard(
                 )
                 val meta = listOfNotNull(
                     transaction.smsRef?.takeIf { it.isNotBlank() }?.let { "Ref: $it" },
+                    transaction.balanceAfter?.let { "Ambimbola: ${formatAriary(it)}" },
                     transaction.note?.takeIf { it.isNotBlank() }
                 ).joinToString(" · ")
                 if (meta.isNotEmpty()) {

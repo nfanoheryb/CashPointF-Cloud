@@ -1,0 +1,249 @@
+package com.example
+
+import com.example.data.CashOperator
+import com.example.data.SmsParser
+import com.example.data.TariffTables
+import com.example.data.TxType
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SmsParserTest {
+
+    @Test
+    fun parseMvolaDepot_matchesSheetExampleExactly() {
+        val sms = "Vous avez credite JEAN HONORE (0340328503) de 31 300 Ar le 01/06/26 a 08:29. Bonus: 292 Ar. Solde : 3 444 747 Ar. Frais: 500 Ar. Ref: 1439414360"
+        val parsed = SmsParser.parse("MVola", sms)
+        assertNotNull(parsed)
+        parsed!!
+        assertEquals(CashOperator.MVOLA, parsed.operator)
+        assertEquals(TxType.DEPOT, parsed.txType)
+        assertEquals(31_300L, parsed.amount)
+        assertEquals(292L, parsed.commission)
+        assertEquals(500L, parsed.frais)
+        assertEquals(3_444_747L, parsed.balanceAfter)
+        assertEquals("0340328503", parsed.customerPhone)
+        assertEquals("JEAN HONORE", parsed.customerName)
+        assertEquals("2026-06-01", parsed.dateKey)
+        assertEquals("08:29", parsed.smsTime)
+        assertEquals("1439414360", parsed.smsRef)
+        assertTrue(parsed.isCashIn)
+
+        // Exact profit from user's sheet cell M2: 2600 - 1300 - 500 + 292 = 1092
+        val internalProfit = TariffTables.computeInternalProfit(
+            parsed.operator, parsed.txType, parsed.amount, parsed.commission, parsed.frais
+        )
+        assertEquals(1_092L, internalProfit)
+    }
+
+    @Test
+    fun parseMvolaDepot_spacedSolde() {
+        val sms = "Vous avez credite Manamiharisoa Estelle (0383456967) de 40 000 Ar le 21/12/26 a 16:21. Bonus:292 Ar. Solde : 1 0186 Ar. Ref: 13078047248"
+        val parsed = SmsParser.parse("MVola", sms)
+        assertNotNull(parsed)
+        parsed!!
+        assertEquals(40_000L, parsed.amount)
+        assertEquals(292L, parsed.commission)
+        assertEquals(10_186L, parsed.balanceAfter)
+        assertEquals("13078047248", parsed.smsRef)
+    }
+
+    @Test
+    fun parseMvolaRetrait() {
+        val sms = "50 000 Ar recu de Andriniaina 0382281392 le 04/08/26 a 17:28. Bonus:500 Ar. Solde: 3 047 682 Ar. Ref: 4879212835."
+        val parsed = SmsParser.parse("MVola", sms)
+        assertNotNull(parsed)
+        parsed!!
+        assertEquals(CashOperator.MVOLA, parsed.operator)
+        assertEquals(TxType.RETRAIT, parsed.txType)
+        assertEquals(50_000L, parsed.amount)
+        assertEquals(500L, parsed.commission)
+        assertEquals(3_047_682L, parsed.balanceAfter)
+        assertEquals("4879212835", parsed.smsRef)
+        assertFalse(parsed.isCashIn)
+    }
+
+    @Test
+    fun parseMvolaCreditYas() {
+        val sms = "Achat de credit YAS reussi: 3 600 Ar pour 0384628906. Frais: 0 Ar. Bonus:171 Ar. Solde MVola : 1 062 227 Ar. Ref: 11998175984"
+        val parsed = SmsParser.parse("MVola", sms)
+        assertNotNull(parsed)
+        parsed!!
+        assertEquals(CashOperator.MVOLA, parsed.operator)
+        assertEquals(TxType.CREDIT, parsed.txType)
+        assertEquals(3_600L, parsed.amount)
+        assertEquals(171L, parsed.commission)
+        assertEquals(1_062_227L, parsed.balanceAfter)
+        assertEquals("11998175984", parsed.smsRef)
+    }
+
+    @Test
+    fun parseMvolaJirama() {
+        val sms = "9 434 Ar envoye a JIRAMA le 21/12/26 a 17:04. Raison: Achat credit JIRAMA EA. Solde : 776 353 Ar. Ref : 13081306122"
+        val parsed = SmsParser.parse("MVola", sms)
+        assertNotNull(parsed)
+        parsed!!
+        assertEquals(CashOperator.MVOLA, parsed.operator)
+        assertEquals(TxType.JIRAMA, parsed.txType)
+        assertEquals(9_434L, parsed.amount)
+        assertEquals(776_353L, parsed.balanceAfter)
+        assertEquals("13081306122", parsed.smsRef)
+    }
+
+    @Test
+    fun parseMvolaTransfers() {
+        val smsIn = "2 000 Ar recu de RAZAFINARIVO 0349541634 le 21/12/26 a 15:44. Raison: 2. Solde: 1 120 358 Ar. Ref 13075196775"
+        val parsedIn = SmsParser.parse("MVola", smsIn)
+        assertNotNull(parsedIn)
+        assertEquals(TxType.TRANSFERT, parsedIn!!.txType)
+        assertEquals(2_000L, parsedIn.amount)
+        assertFalse(parsedIn.isCashIn)
+
+        val smsOut = "2 000 Ar envoye a TSIORY 0387661205 le 21/12/26 a 15:44. Frais: 25 Ar. Raison: 2. Solde: 656 480 Ar. Ref: 13075196775"
+        val parsedOut = SmsParser.parse("MVola", smsOut)
+        assertNotNull(parsedOut)
+        assertEquals(TxType.TRANSFERT, parsedOut!!.txType)
+        assertEquals(2_000L, parsedOut.amount)
+        assertEquals(25L, parsedOut.frais)
+        assertTrue(parsedOut.isCashIn)
+    }
+
+    @Test
+    fun parseOrangeMoneyAllFormats() {
+        val depot1 = SmsParser.parse(
+            "OrangeMoney",
+            "Depot de 1000 Ar pour FANO (0325930748) réussi. Commission : 8.0 Ar. Nouveau solde: 5135 Ar. Trans Id: CI261211.0754.B99820."
+        )
+        assertNotNull(depot1)
+        assertEquals(CashOperator.ORANGE, depot1!!.operator)
+        assertEquals(TxType.DEPOT, depot1.txType)
+        assertEquals(1_000L, depot1.amount)
+        assertEquals(8L, depot1.commission)
+        assertEquals(5_135L, depot1.balanceAfter)
+        assertEquals("07:54", depot1.smsTime)
+
+        val depot2 = SmsParser.parse(
+            "OrangeMoney",
+            "Depot de 130000 Ar vers le 0328627671 reussi. Commission: 735 Ar. Nouveau Solde : 1090890 Ar. Trans Id: CI261201.1750.A96277."
+        )
+        assertNotNull(depot2)
+        assertEquals(130_000L, depot2!!.amount)
+        assertEquals(735L, depot2.commission)
+
+        val retrait = SmsParser.parse(
+            "OrangeMoney",
+            "Retrait de 0377605082 reussi. Montant: 20000 Ar. Commission: 254 Ar. Nouveau Solde 340727 Ar. Trans ID: CO261204.0721.C12167."
+        )
+        assertNotNull(retrait)
+        assertEquals(TxType.RETRAIT, retrait!!.txType)
+        assertEquals(20_000L, retrait.amount)
+        assertEquals(254L, retrait.commission)
+        assertFalse(retrait.isCashIn)
+
+        val trOut = SmsParser.parse(
+            "OrangeMoney",
+            "Votre transfert de 1890000 Ar vers 0328686976 est reussi. Frais: 0 Ar. Nouveau Solde: 145102 Ar. Trans Id: PP261202.1030.C08815."
+        )
+        assertNotNull(trOut)
+        assertEquals(TxType.TRANSFERT, trOut!!.txType)
+        assertEquals(1_890_000L, trOut.amount)
+        assertTrue(trOut.isCashIn)
+
+        val trIn = SmsParser.parse(
+            "OrangeMoney",
+            "Vous avez recu un transfert de 5000Ar venant du 0327759018 Nouveau Solde: 751785Ar. Trans Id: PP261206.1359.A57448."
+        )
+        assertNotNull(trIn)
+        assertEquals(TxType.TRANSFERT, trIn!!.txType)
+        assertEquals(5_000L, trIn.amount)
+        assertFalse(trIn.isCashIn)
+
+        val credit = SmsParser.parse(
+            "OrangeMoney",
+            "Votre achat de credit Orange de 500Ar est reussi. Nouveau Solde 34958Ar. TransId RC261204.0941.D53489."
+        )
+        assertNotNull(credit)
+        assertEquals(TxType.CREDIT, credit!!.txType)
+        assertEquals(500L, credit.amount)
+        assertEquals(34_958L, credit.balanceAfter)
+
+        val jirama = SmsParser.parse(
+            "OrangeMoney",
+            "Paiement JIRAMA reussi , Numero : 257261126336042 Nov 2026 de 5991.0 Ar Nom: HANITRI . Commision : 153.0Ar. Solde : 13104.0Ar. TransId : PP261203.1227.A01234."
+        )
+        assertNotNull(jirama)
+        assertEquals(CashOperator.ORANGE, jirama!!.operator)
+        assertEquals(TxType.JIRAMA, jirama.txType)
+        assertEquals(5_991L, jirama.amount)
+        assertEquals(153L, jirama.commission)
+        assertEquals(13_104L, jirama.balanceAfter)
+    }
+
+    @Test
+    fun parseAirtelMoneyAllFormats() {
+        val depot = SmsParser.parse(
+            "AirtelMoney",
+            "Depot de Ar10000 pour Tolotriniaina FANOMEZANTSOA *32910698.Commission 170 Ar.Solde Ar981337 ID:CI261204.0825.E10392"
+        )
+        assertNotNull(depot)
+        assertEquals(CashOperator.AIRTEL, depot!!.operator)
+        assertEquals(TxType.DEPOT, depot.txType)
+        assertEquals(10_000L, depot.amount)
+        assertEquals(170L, depot.commission)
+        assertEquals(981_337L, depot.balanceAfter)
+
+        val retrait = SmsParser.parse(
+            "AirtelMoney",
+            "Vous avez recu 10000 Ar de *37868727 avec commission 100Ar. Solde est 744347 Ar. ID: CO261203.1650.C36251"
+        )
+        assertNotNull(retrait)
+        assertEquals(TxType.RETRAIT, retrait!!.txType)
+        assertEquals(10_000L, retrait.amount)
+        assertEquals(100L, retrait.commission)
+        assertFalse(retrait.isCashIn)
+
+        val trOut = SmsParser.parse(
+            "AirtelMoney",
+            "Vous avez transfere Ar 15000 au 333795386 pour y. Nouveau solde Ar 1592893. Frais: Ar 0. Id: PP261221.1445.C33055"
+        )
+        assertNotNull(trOut)
+        assertEquals(TxType.TRANSFERT, trOut!!.txType)
+        assertEquals(15_000L, trOut.amount)
+        assertTrue(trOut.isCashIn)
+
+        val trIn = SmsParser.parse(
+            "AirtelMoney",
+            "Vous avez recu Ar 5000 du 333795386 pour 1. Votre solde est Ar 1607893. Id: PP261221.1443.C32981"
+        )
+        assertNotNull(trIn)
+        assertEquals(TxType.TRANSFERT, trIn!!.txType)
+        assertEquals(5_000L, trIn.amount)
+        assertFalse(trIn.isCashIn)
+
+        val credit = SmsParser.parse(
+            "AirtelMoney",
+            "Recharge de 1000 Ar envoyee au 331602733. Commission 50 Ar. Solde  794187 Ar. ID MO261204.1005.E07010"
+        )
+        assertNotNull(credit)
+        assertEquals(TxType.CREDIT, credit!!.txType)
+        assertEquals(1_000L, credit.amount)
+        assertEquals(50L, credit.commission)
+        assertEquals(794_187L, credit.balanceAfter)
+    }
+
+    @Test
+    fun verifyTariffTablesAndJiramaProfit() {
+        val sendTier = TariffTables.findSendWithdrawTier(31_300L)
+        assertNotNull(sendTier)
+        assertEquals(2_600L, sendTier!!.sendAndWithdrawFee)
+        assertEquals(1_300L, sendTier.withdrawFee)
+
+        val jiramaTier = TariffTables.findJiramaTier(3_000L)
+        assertNotNull(jiramaTier)
+        assertEquals(67L, jiramaTier!!.bonus)
+        // Exact value from user's sheet cell O25: 600 - 500 + 67 = 167
+        assertEquals(167L, jiramaTier.profit)
+    }
+}
