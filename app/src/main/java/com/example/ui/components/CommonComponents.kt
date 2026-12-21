@@ -1,0 +1,302 @@
+package com.example.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.PhonelinkLock
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.data.CashOperator
+import com.example.data.CashTransaction
+import com.example.data.TxType
+import com.example.ui.theme.AirtelBg
+import com.example.ui.theme.AirtelRed
+import com.example.ui.theme.AirtelText
+import com.example.ui.theme.CashBg
+import com.example.ui.theme.CashGreen
+import com.example.ui.theme.CashText
+import com.example.ui.theme.MonoAmountSmall
+import com.example.ui.theme.MonoIdStyle
+import com.example.ui.theme.MvolaBg
+import com.example.ui.theme.MvolaText
+import com.example.ui.theme.MvolaYellow
+import com.example.ui.theme.NegativeRed
+import com.example.ui.theme.OrangeBg
+import com.example.ui.theme.OrangeMoney
+import com.example.ui.theme.OrangeText
+import com.example.ui.theme.PositiveGreen
+import com.google.firebase.Timestamp
+import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
+import java.text.SimpleDateFormat
+import java.util.Locale
+
+private val spaceGroupingSymbols = DecimalFormatSymbols(Locale.US).apply {
+    groupingSeparator = ' '
+}
+
+fun formatAriary(amount: Long, showSign: Boolean = false): String {
+    val formatter = DecimalFormat("#,##0", spaceGroupingSymbols)
+    val prefix = when {
+        showSign && amount > 0L -> "+"
+        amount < 0L -> "-"
+        else -> ""
+    }
+    return "$prefix${formatter.format(kotlin.math.abs(amount))} Ar"
+}
+
+fun formatShortTime(ts: Timestamp?): String {
+    val date = ts?.toDate() ?: return "--:--"
+    return SimpleDateFormat("HH:mm", Locale.US).format(date)
+}
+
+fun formatDateTime(ts: Timestamp?): String {
+    val date = ts?.toDate() ?: return "--"
+    return SimpleDateFormat("dd/MM HH:mm", Locale.US).format(date)
+}
+
+fun operatorStyle(operator: CashOperator): Triple<Color, Color, Color> = when (operator) {
+    CashOperator.MVOLA -> Triple(MvolaYellow, MvolaBg, MvolaText)
+    CashOperator.ORANGE -> Triple(OrangeMoney, OrangeBg, OrangeText)
+    CashOperator.AIRTEL -> Triple(AirtelRed, AirtelBg, AirtelText)
+    CashOperator.CASH -> Triple(CashGreen, CashBg, CashText)
+}
+
+@Composable
+fun OperatorBadge(operator: CashOperator, modifier: Modifier = Modifier) {
+    val (accent, bg, textCol) = operatorStyle(operator)
+    Box(
+        modifier = modifier
+            .size(40.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(bg),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = operator.shortCode,
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            color = textCol
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(4.dp)
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(accent)
+        )
+    }
+}
+
+@Composable
+fun CloudDeviceStatusPill(
+    activeDeviceCount: Int,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(50.dp),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.2f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.CloudDone,
+                contentDescription = "Cloud sync",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = "Cloud",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+            Text(
+                text = "·",
+                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.5f)
+            )
+            Icon(
+                imageVector = Icons.Outlined.PhonelinkLock,
+                contentDescription = "Finday mifandray",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(13.dp)
+            )
+            Text(
+                text = "${activeDeviceCount.coerceIn(0, 2)}/2",
+                style = MonoIdStyle,
+                color = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+        }
+    }
+}
+
+/**
+ * Visible CashPointF transaction row showing ONLY core columns (Time, Operator, Type, Customer,
+ * Amount, Commission, Note/Ref). Internal cloud fields remain strictly hidden from the screen.
+ */
+@Composable
+fun TransactionRowCard(
+    transaction: CashTransaction,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val op = transaction.parsedOperator
+    val type = transaction.parsedType
+    val isCashIn = type.cashMultiplier > 0L
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("tx_row_${transaction.id}")
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OperatorBadge(operator = op)
+
+            Spacer(Modifier.width(12.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "${type.label} · ${op.label}",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = formatShortTime(transaction.createdAt),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Text(
+                    text = transaction.customerRef.ifBlank { "Mpanjifa" },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val meta = listOfNotNull(
+                    transaction.smsRef?.takeIf { it.isNotBlank() }?.let { "Ref: $it" },
+                    transaction.note?.takeIf { it.isNotBlank() }
+                ).joinToString(" · ")
+                if (meta.isNotEmpty()) {
+                    Text(
+                        text = meta,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Spacer(Modifier.width(8.dp))
+
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = formatAriary(if (isCashIn) transaction.amount else -transaction.amount, showSign = true),
+                    style = MonoAmountSmall,
+                    color = if (isCashIn) PositiveGreen else NegativeRed
+                )
+                if (transaction.commission > 0L) {
+                    Text(
+                        text = "+${formatAriary(transaction.commission)} vaom.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                } else {
+                    Text(
+                        text = transaction.dateKey.takeLast(5),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun EmptyTransactionsPlaceholder(modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 32.dp, horizontal = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.ReceiptLong,
+                    contentDescription = "Tsy misy fifanakalozana",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+            Text(
+                text = "Tsy mbola misy fifanakalozana",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = "Tsindrio ny bokotra « + Hanampy » raha hanoratra Dépôt, Retrait, Transfert na Crédit.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}

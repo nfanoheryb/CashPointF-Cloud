@@ -1,0 +1,550 @@
+package com.example.data
+
+import com.google.firebase.Firebase
+import com.google.firebase.Timestamp
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.snapshots
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.tasks.await
+import kotlin.math.roundToLong
+
+class CashPointRepository(
+    private val db: FirebaseFirestore,
+    private val auth: FirebaseAuth = Firebase.auth,
+) {
+    companion object {
+        const val MAX_ACTIVE_DEVICES = 2
+        private const val PROFILE_DOC_ID = "profile"
+    }
+
+    private fun requireUserId(): String =
+        auth.currentUser?.uid
+            ?: throw IllegalStateException("Tsy maintsy miditra Gmail aloha vao afaka mampiasa ny cloud.")
+
+    private fun accountDocRef(uid: String) =
+        db.collection("users").document(uid).collection("account").document(PROFILE_DOC_ID)
+
+    private fun devicesCol(uid: String) =
+        db.collection("users").document(uid).collection("devices")
+
+    private fun transactionsCol(uid: String) =
+        db.collection("users").document(uid).collection("transactions")
+
+    private fun closingsCol(uid: String) =
+        db.collection("users").document(uid).collection("closings")
+
+    // --- Account Profile (Gmail + Linked ID + Hashed Password) ---
+
+    suspend fun fetchAccountProfile(userId: String): Result<UserAccount?> {
+        val path = "users/$userId/account/$PROFILE_DOC_ID"
+        return try {
+            val snap = accountDocRef(userId).get().await()
+            val account = if (snap.exists()) {
+                snap.toObject(UserAccount::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            } else {
+                null
+            }
+            Result.success(account)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeAccountProfile(userId: String): Flow<UserAccount?> = flow {
+        val path = "users/$userId/account/$PROFILE_DOC_ID"
+        emitAll(
+            accountDocRef(userId)
+                .snapshots()
+                .map { snap ->
+                    if (snap.exists()) {
+                        snap.toObject(UserAccount::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    } else {
+                        null
+                    }
+                }
+                .catch { error ->
+                    logIfActiveUser(error, OperationType.GET, path, userId)
+                    throw error
+                }
+        )
+    }
+
+    suspend fun createAccountProfile(
+        accountId: String,
+        shopName: String,
+        password: String,
+        openingCash: Long,
+        openingMvola: Long,
+        openingAirtel: Long,
+        openingOrange: Long,
+    ): Result<UserAccount> {
+        val uid = auth.currentUser?.uid
+        val path = "users/${uid ?: "unauthenticated"}/account/$PROFILE_DOC_ID"
+        return try {
+            val activeUid = requireUserId()
+            val gmail = (auth.currentUser?.email ?: "agent@gmail.com").take(120)
+            val cleanId = accountId.trim().uppercase().replace(Regex("[^A-Z0-9_\\-]"), "")
+            require(cleanId.length in 4..24) { "Ny ID dia tokony ho 4 ka hatramin'ny 24 litera/isa." }
+            val cleanShop = shopName.trim().take(80)
+            require(cleanShop.isNotEmpty()) { "Ampidiro ny anaran'ny Cash Point." }
+            require(password.length >= 6) { "Ny tenimiafina dia tokony ho farafahakeliny 6 soratra." }
+
+            val hashed = PasswordHasher.hashPassword(password)
+            val payload = mapOf(
+                "userId" to activeUid,
+                "accountId" to cleanId,
+                "gmail" to gmail,
+                "shopName" to cleanShop,
+                "passwordHash" to hashed.hashBase64,
+                "passwordSalt" to hashed.saltBase64,
+                "openingCash" to openingCash.coerceIn(0L, 10_000_000_000L),
+                "openingMvola" to openingMvola.coerceIn(0L, 10_000_000_000L),
+                "openingAirtel" to openingAirtel.coerceIn(0L, 10_000_000_000L),
+                "openingOrange" to openingOrange.coerceIn(0L, 10_000_000_000L),
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            accountDocRef(activeUid).set(payload).await()
+            val saved = UserAccount(
+                id = PROFILE_DOC_ID,
+                userId = activeUid,
+                accountId = cleanId,
+                gmail = gmail,
+                shopName = cleanShop,
+                passwordHash = hashed.hashBase64,
+                passwordSalt = hashed.saltBase64,
+                openingCash = openingCash.coerceIn(0L, 10_000_000_000L),
+                openingMvola = openingMvola.coerceIn(0L, 10_000_000_000L),
+                openingAirtel = openingAirtel.coerceIn(0L, 10_000_000_000L),
+                openingOrange = openingOrange.coerceIn(0L, 10_000_000_000L),
+                createdAt = Timestamp.now(),
+                updatedAt = Timestamp.now(),
+            )
+            Result.success(saved)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateShopAndOpenings(
+        shopName: String,
+        openingCash: Long,
+        openingMvola: Long,
+        openingAirtel: Long,
+        openingOrange: Long,
+    ): Result<Unit> {
+        val uid = auth.currentUser?.uid
+        val path = "users/${uid ?: "unauthenticated"}/account/$PROFILE_DOC_ID"
+        return try {
+            val activeUid = requireUserId()
+            val cleanShop = shopName.trim().take(80)
+            require(cleanShop.isNotEmpty()) { "Tsy azo avela foana ny anaran'ny Cash Point." }
+            accountDocRef(activeUid).update(
+                mapOf(
+                    "shopName" to cleanShop,
+                    "openingCash" to openingCash.coerceIn(0L, 10_000_000_000L),
+                    "openingMvola" to openingMvola.coerceIn(0L, 10_000_000_000L),
+                    "openingAirtel" to openingAirtel.coerceIn(0L, 10_000_000_000L),
+                    "openingOrange" to openingOrange.coerceIn(0L, 10_000_000_000L),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateLinkedPassword(newPassword: String): Result<Unit> {
+        val uid = auth.currentUser?.uid
+        val path = "users/${uid ?: "unauthenticated"}/account/$PROFILE_DOC_ID"
+        return try {
+            val activeUid = requireUserId()
+            require(newPassword.length >= 6) { "Ny tenimiafina vaovao dia tokony ho farafahakeliny 6 soratra." }
+            val hashed = PasswordHasher.hashPassword(newPassword)
+            accountDocRef(activeUid).update(
+                mapOf(
+                    "passwordHash" to hashed.hashBase64,
+                    "passwordSalt" to hashed.saltBase64,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    // --- 2-Device Active Session Management ---
+
+    /**
+     * Activates this phone session inside an atomic batch.
+     * Enforces MAX_ACTIVE_DEVICES = 2: if 2 other phones are already active,
+     * the oldest active phone is automatically deactivated (revoked) so the 3rd phone replaces the 1st.
+     */
+    suspend fun activateDeviceSession(deviceId: String, deviceName: String): Result<List<String>> {
+        val uid = auth.currentUser?.uid
+        val path = "users/${uid ?: "unauthenticated"}/devices/$deviceId"
+        return try {
+            val activeUid = requireUserId()
+            val cleanName = deviceName.trim().ifBlank { "Finday Android" }.take(80)
+
+            val activeSnap = devicesCol(activeUid)
+                .whereEqualTo("active", true)
+                .get()
+                .await()
+
+            val activeDevices = activeSnap.toObjects(
+                DeviceSession::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            )
+
+            val alreadyActive = activeDevices.any { it.id == deviceId }
+            val otherActiveSorted = activeDevices
+                .filter { it.id != deviceId }
+                .sortedBy { it.activatedAt ?: Timestamp(0, 0) }
+
+            val devicesToRevoke = if (otherActiveSorted.size >= MAX_ACTIVE_DEVICES) {
+                otherActiveSorted.take(otherActiveSorted.size - (MAX_ACTIVE_DEVICES - 1))
+            } else {
+                emptyList()
+            }
+
+            val batch = db.batch()
+            val myDoc = devicesCol(activeUid).document(deviceId)
+
+            if (alreadyActive) {
+                batch.update(
+                    myDoc,
+                    mapOf(
+                        "deviceName" to cleanName,
+                        "active" to true,
+                        "lastSeenAt" to FieldValue.serverTimestamp(),
+                    )
+                )
+            } else {
+                batch.set(
+                    myDoc,
+                    mapOf(
+                        "userId" to activeUid,
+                        "deviceName" to cleanName,
+                        "active" to true,
+                        "activatedAt" to FieldValue.serverTimestamp(),
+                        "lastSeenAt" to FieldValue.serverTimestamp(),
+                    )
+                )
+            }
+
+            for (oldDevice in devicesToRevoke) {
+                val oldRef = devicesCol(activeUid).document(oldDevice.id)
+                batch.update(
+                    oldRef,
+                    mapOf(
+                        "active" to false,
+                        "revokedByDeviceName" to cleanName,
+                        "revokedAt" to FieldValue.serverTimestamp(),
+                        "lastSeenAt" to FieldValue.serverTimestamp(),
+                    )
+                )
+            }
+
+            batch.commit().await()
+            Result.success(devicesToRevoke.map { it.deviceName })
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deactivateDevice(deviceId: String, revokedByName: String): Result<Unit> {
+        val uid = auth.currentUser?.uid
+        val path = "users/${uid ?: "unauthenticated"}/devices/$deviceId"
+        return try {
+            val activeUid = requireUserId()
+            devicesCol(activeUid).document(deviceId).update(
+                mapOf(
+                    "active" to false,
+                    "revokedByDeviceName" to revokedByName.trim().ifBlank { "Finday Android" }.take(80),
+                    "revokedAt" to FieldValue.serverTimestamp(),
+                    "lastSeenAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeActiveDevices(userId: String): Flow<List<DeviceSession>> = flow {
+        val path = "users/$userId/devices"
+        emitAll(
+            devicesCol(userId)
+                .whereEqualTo("active", true)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(DeviceSession::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.activatedAt ?: Timestamp(0, 0) }
+                }
+                .catch { error ->
+                    logIfActiveUser(error, OperationType.LIST, path, userId)
+                    throw error
+                }
+        )
+    }
+
+    fun observeCurrentDeviceSession(userId: String, deviceId: String): Flow<DeviceSession?> = flow {
+        val path = "users/$userId/devices/$deviceId"
+        emitAll(
+            devicesCol(userId).document(deviceId)
+                .snapshots()
+                .map { snap ->
+                    if (snap.exists()) {
+                        snap.toObject(DeviceSession::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    } else {
+                        null
+                    }
+                }
+                .catch { error ->
+                    logIfActiveUser(error, OperationType.GET, path, userId)
+                    throw error
+                }
+        )
+    }
+
+    // --- Transactions ---
+
+    fun observeTransactions(userId: String): Flow<List<CashTransaction>> = flow {
+        val path = "users/$userId/transactions"
+        emitAll(
+            transactionsCol(userId)
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(CashTransaction::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    logIfActiveUser(error, OperationType.LIST, path, userId)
+                    throw error
+                }
+        )
+    }
+
+    suspend fun saveTransaction(
+        txId: String?,
+        accountId: String,
+        deviceId: String,
+        dateKey: String,
+        operator: CashOperator,
+        txType: TxType,
+        customerRef: String,
+        amount: Long,
+        commission: Long,
+        note: String?,
+        smsRef: String?,
+    ): Result<Unit> {
+        val uid = auth.currentUser?.uid
+        val path = "users/${uid ?: "unauthenticated"}/transactions"
+        return try {
+            val activeUid = requireUserId()
+            require(amount in 1L..500_000_000L) { "Ny vola dia tokony ho eo anelanelan'ny 1 sy 500 000 000 Ar." }
+            require(commission in 0L..50_000_000L) { "Ny vaomiera dia tsy azo atao ratsy." }
+            require(dateKey.matches(Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$"))) { "Diso ny daty." }
+
+            val cleanCustomer = customerRef.trim().take(60)
+            val cleanNote = note?.trim()?.take(160)?.takeIf { it.isNotEmpty() }
+            val cleanSms = smsRef?.trim()?.take(60)?.takeIf { it.isNotEmpty() }
+
+            // Compute hidden internal cloud fields (never rendered on screen)
+            val netDelta = if (operator == CashOperator.CASH) {
+                if (txType == TxType.RETRAIT) -amount else amount
+            } else {
+                txType.cashMultiplier * amount
+            }
+            val auditRate = if (amount > 0L) ((commission.toDouble() / amount.toDouble()) * 100.0).coerceIn(0.0, 100.0) else 0.0
+            val reserve = (commission * 0.10).roundToLong().coerceIn(0L, 50_000_000L)
+            val batchCode = "B-$dateKey".take(40)
+            val formulaHash = PasswordHasher.computeInternalChecksum(accountId, dateKey, amount, operator.name)
+
+            if (txId.isNullOrBlank()) {
+                val newRef = transactionsCol(activeUid).document()
+                val payload = mapOf(
+                    "userId" to activeUid,
+                    "dateKey" to dateKey,
+                    "operator" to operator.name,
+                    "txType" to txType.name,
+                    "customerRef" to cleanCustomer,
+                    "amount" to amount,
+                    "commission" to commission,
+                    "note" to cleanNote,
+                    "smsRef" to cleanSms,
+                    "internalNetDelta" to netDelta,
+                    "internalAuditRate" to auditRate,
+                    "internalReserve" to reserve,
+                    "internalBatchCode" to batchCode,
+                    "internalFormulaHash" to formulaHash,
+                    "internalSyncFlag" to 1L,
+                    "deviceId" to deviceId.take(80),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ).filterValues { it != null }
+                newRef.set(payload).await()
+            } else {
+                val updateRef = transactionsCol(activeUid).document(txId)
+                val updateMap = mutableMapOf<String, Any>(
+                    "dateKey" to dateKey,
+                    "operator" to operator.name,
+                    "txType" to txType.name,
+                    "customerRef" to cleanCustomer,
+                    "amount" to amount,
+                    "commission" to commission,
+                    "internalNetDelta" to netDelta,
+                    "internalAuditRate" to auditRate,
+                    "internalReserve" to reserve,
+                    "internalBatchCode" to batchCode,
+                    "internalFormulaHash" to formulaHash,
+                    "internalSyncFlag" to 2L,
+                    "deviceId" to deviceId.take(80),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+                if (cleanNote != null) updateMap["note"] = cleanNote else updateMap["note"] = FieldValue.delete()
+                if (cleanSms != null) updateMap["smsRef"] = cleanSms else updateMap["smsRef"] = FieldValue.delete()
+                updateRef.update(updateMap).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, if (txId == null) OperationType.CREATE else OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteTransaction(txId: String): Result<Unit> {
+        val uid = auth.currentUser?.uid
+        val path = "users/${uid ?: "unauthenticated"}/transactions/$txId"
+        return try {
+            val activeUid = requireUserId()
+            require(txId.isNotBlank())
+            transactionsCol(activeUid).document(txId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    // --- Daily Closings ---
+
+    fun observeClosings(userId: String): Flow<List<DailyClosing>> = flow {
+        val path = "users/$userId/closings"
+        emitAll(
+            closingsCol(userId)
+                .orderBy("dateKey", Query.Direction.DESCENDING)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(DailyClosing::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    logIfActiveUser(error, OperationType.LIST, path, userId)
+                    throw error
+                }
+        )
+    }
+
+    suspend fun saveDailyClosing(
+        dateKey: String,
+        countedCash: Long,
+        countedMvola: Long,
+        countedAirtel: Long,
+        countedOrange: Long,
+        totalCommission: Long,
+        variance: Long,
+        note: String?,
+    ): Result<Unit> {
+        val uid = auth.currentUser?.uid
+        val path = "users/${uid ?: "unauthenticated"}/closings/$dateKey"
+        return try {
+            val activeUid = requireUserId()
+            require(dateKey.matches(Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")))
+            val cleanNote = note?.trim()?.take(200)?.takeIf { it.isNotEmpty() }
+            val ref = closingsCol(activeUid).document(dateKey)
+            val existing = ref.get().await()
+
+            if (existing.exists()) {
+                val updates = mutableMapOf<String, Any>(
+                    "countedCash" to countedCash.coerceIn(0L, 10_000_000_000L),
+                    "countedMvola" to countedMvola.coerceIn(0L, 10_000_000_000L),
+                    "countedAirtel" to countedAirtel.coerceIn(0L, 10_000_000_000L),
+                    "countedOrange" to countedOrange.coerceIn(0L, 10_000_000_000L),
+                    "totalCommission" to totalCommission.coerceIn(0L, 1_000_000_000L),
+                    "variance" to variance.coerceIn(-10_000_000_000L, 10_000_000_000L),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+                if (cleanNote != null) updates["note"] = cleanNote else updates["note"] = FieldValue.delete()
+                ref.update(updates).await()
+            } else {
+                val payload = mapOf(
+                    "userId" to activeUid,
+                    "dateKey" to dateKey,
+                    "countedCash" to countedCash.coerceIn(0L, 10_000_000_000L),
+                    "countedMvola" to countedMvola.coerceIn(0L, 10_000_000_000L),
+                    "countedAirtel" to countedAirtel.coerceIn(0L, 10_000_000_000L),
+                    "countedOrange" to countedOrange.coerceIn(0L, 10_000_000_000L),
+                    "totalCommission" to totalCommission.coerceIn(0L, 1_000_000_000L),
+                    "variance" to variance.coerceIn(-10_000_000_000L, 10_000_000_000L),
+                    "note" to cleanNote,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ).filterValues { it != null }
+                ref.set(payload).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    private fun logIfActiveUser(error: Throwable, op: OperationType, path: String, userId: String) {
+        val firestoreError = generateSequence(error) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()
+        if (firestoreError == null && error is CancellationException) return
+        val exceptionToLog = firestoreError ?: (error as? Exception)
+        if (exceptionToLog != null && auth.currentUser?.uid == userId) {
+            handleFirestoreError(exceptionToLog, op, path)
+        }
+    }
+}

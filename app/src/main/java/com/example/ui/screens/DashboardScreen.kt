@@ -1,0 +1,473 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.data.CashOperator
+import com.example.data.CashTransaction
+import com.example.data.TxType
+import com.example.data.UiState
+import com.example.data.UserAccount
+import com.example.data.WalletBalances
+import com.example.ui.components.CloudDeviceStatusPill
+import com.example.ui.components.EmptyTransactionsPlaceholder
+import com.example.ui.components.TransactionRowCard
+import com.example.ui.components.formatAriary
+import com.example.ui.components.operatorStyle
+import com.example.ui.theme.AmberLight
+import com.example.ui.theme.EmeraldDeep
+import com.example.ui.theme.EmeraldLight
+import com.example.ui.theme.EmeraldPrimary
+import com.example.ui.theme.MonoAmountLarge
+import com.example.ui.theme.MonoAmountMedium
+import com.example.ui.theme.MonoIdStyle
+
+@Composable
+fun DashboardScreen(
+    account: UserAccount?,
+    balances: WalletBalances,
+    activeDeviceCount: Int,
+    transactionsState: UiState<List<CashTransaction>>,
+    onQuickAdd: (TxType) -> Unit,
+    onTransactionClick: (CashTransaction) -> Unit,
+    onSeeAllClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 100.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // Header Row
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = account?.shopName?.ifBlank { "CashPointF Cloud" } ?: "CashPointF Cloud",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "ID: ${account?.accountId ?: "---"}",
+                        style = MonoIdStyle,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                CloudDeviceStatusPill(activeDeviceCount = activeDeviceCount)
+            }
+        }
+
+        // Hero Balance Card
+        item {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(EmeraldDeep, EmeraldPrimary, EmeraldLight)
+                        )
+                    )
+                    .padding(20.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "TOTAL SOLDE (CAISSE + FLOAT)",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color.White.copy(alpha = 0.8f)
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(50.dp),
+                            color = Color.White.copy(alpha = 0.16f)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.TrendingUp,
+                                    contentDescription = null,
+                                    tint = AmberLight,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = "${balances.todayCount} anio",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = formatAriary(balances.totalBalance),
+                        style = MonoAmountLarge,
+                        color = Color.White,
+                        maxLines = 1
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color.Black.copy(alpha = 0.18f))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                text = "Vaomiera anio",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White.copy(alpha = 0.75f)
+                            )
+                            Text(
+                                text = formatAriary(balances.todayCommission, showSign = true),
+                                style = MonoAmountMedium,
+                                color = AmberLight
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .height(28.dp)
+                                .background(Color.White.copy(alpha = 0.2f))
+                        )
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = "Miditra / Mivoaka",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White.copy(alpha = 0.75f)
+                            )
+                            Text(
+                                text = "+${formatAriary(balances.todayInflow).removeSuffix(" Ar")} / -${formatAriary(balances.todayOutflow).removeSuffix(" Ar")}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2x2 Operator Float Cards
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    WalletFloatCard(
+                        operator = CashOperator.CASH,
+                        amount = balances.cash,
+                        subtitle = "Caisse espèces",
+                        modifier = Modifier.weight(1f)
+                    )
+                    WalletFloatCard(
+                        operator = CashOperator.MVOLA,
+                        amount = balances.mvola,
+                        subtitle = "Telma / MVola",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    WalletFloatCard(
+                        operator = CashOperator.ORANGE,
+                        amount = balances.orange,
+                        subtitle = "Orange Money",
+                        modifier = Modifier.weight(1f)
+                    )
+                    WalletFloatCard(
+                        operator = CashOperator.AIRTEL,
+                        amount = balances.airtel,
+                        subtitle = "Airtel Money",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        // Quick Actions Row
+        item {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 12.dp, horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    QuickActionTile(
+                        icon = Icons.Filled.ArrowDownward,
+                        label = "Dépôt",
+                        tag = "quick_depot_button",
+                        onClick = { onQuickAdd(TxType.DEPOT) }
+                    )
+                    QuickActionTile(
+                        icon = Icons.Filled.ArrowUpward,
+                        label = "Retrait",
+                        tag = "quick_retrait_button",
+                        onClick = { onQuickAdd(TxType.RETRAIT) }
+                    )
+                    QuickActionTile(
+                        icon = Icons.Filled.SwapHoriz,
+                        label = "Transfert",
+                        tag = "quick_transfert_button",
+                        onClick = { onQuickAdd(TxType.TRANSFERT) }
+                    )
+                    QuickActionTile(
+                        icon = Icons.Filled.PhoneAndroid,
+                        label = "Crédit",
+                        tag = "quick_credit_button",
+                        onClick = { onQuickAdd(TxType.CREDIT) }
+                    )
+                }
+            }
+        }
+
+        // Recent Transactions Header
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Fifanakalozana farany",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                TextButton(
+                    onClick = onSeeAllClick,
+                    modifier = Modifier.testTag("see_all_transactions_button")
+                ) {
+                    Text("Jereo rehetra")
+                    Spacer(Modifier.width(4.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        }
+
+        when (transactionsState) {
+            is UiState.Loading -> {
+                item {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 28.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(28.dp))
+                    }
+                }
+            }
+            is UiState.Error -> {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = transactionsState.message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
+                }
+            }
+            is UiState.Success -> {
+                val recent = transactionsState.data.take(10)
+                if (recent.isEmpty()) {
+                    item { EmptyTransactionsPlaceholder() }
+                } else {
+                    items(recent, key = { it.id }) { tx ->
+                        TransactionRowCard(
+                            transaction = tx,
+                            onClick = { onTransactionClick(tx) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WalletFloatCard(
+    operator: CashOperator,
+    amount: Long,
+    subtitle: String,
+    modifier: Modifier = Modifier,
+) {
+    val (accent, bg, textCol) = operatorStyle(operator)
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(bg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = operator.shortCode,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = textCol
+                    )
+                }
+                Text(
+                    text = operator.label,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1
+                )
+            }
+            Text(
+                text = formatAriary(amount),
+                style = MonoAmountMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(accent.copy(alpha = 0.35f))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.45f)
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(accent)
+                )
+            }
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuickActionTile(
+    icon: ImageVector,
+    label: String,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .testTag(tag),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}

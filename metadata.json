@@ -1,0 +1,6 @@
+{
+  "name": "CashPointF Cloud",
+  "description": "CashPointF Cloud: fitantanana Cash Point (MVola, Airtel Money, Orange Money) miaraka amin'ny fidirana Gmail + tenimiafina ID amin'ny cloud, fetra finday 2, ary efijery madio tsy misy H,I,J,K,L,M.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

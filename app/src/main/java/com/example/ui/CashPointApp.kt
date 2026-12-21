@@ -1,0 +1,282 @@
+package com.example.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.FactCheck
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.automirrored.outlined.FactCheck
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.CashTransaction
+import com.example.data.TxType
+import com.example.data.UiState
+import com.example.data.performSignOut
+import com.example.ui.screens.ClosingScreen
+import com.example.ui.screens.DashboardScreen
+import com.example.ui.screens.DeviceRevokedScreen
+import com.example.ui.screens.LedgerScreen
+import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.SetupLinkedAccountScreen
+import com.example.ui.screens.TransactionEditorSheet
+import com.example.ui.screens.UnlockAccountScreen
+import com.example.ui.viewmodel.AccountGateState
+import com.example.ui.viewmodel.CashPointViewModel
+
+enum class AppTab(
+    val label: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+    val tag: String,
+) {
+    HOME("Anio", Icons.Filled.Dashboard, Icons.Outlined.Dashboard, "nav_home"),
+    LEDGER("Lisitra", Icons.AutoMirrored.Filled.ReceiptLong, Icons.AutoMirrored.Outlined.ReceiptLong, "nav_ledger"),
+    CLOSING("Famaranana", Icons.AutoMirrored.Filled.FactCheck, Icons.AutoMirrored.Outlined.FactCheck, "nav_closing"),
+    SETTINGS("Fikirana", Icons.Filled.Settings, Icons.Outlined.Settings, "nav_settings"),
+}
+
+@Composable
+fun AuthenticatedCashPointApp(
+    viewModel: CashPointViewModel,
+    onSignedOut: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
+    val gateState by viewModel.gateState.collectAsStateWithLifecycle()
+    val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
+    val authError by viewModel.authError.collectAsStateWithLifecycle()
+    val feedback by viewModel.feedbackMessage.collectAsStateWithLifecycle()
+    val account by viewModel.account.collectAsStateWithLifecycle()
+    val transactionsState by viewModel.transactions.collectAsStateWithLifecycle()
+    val activeDevicesState by viewModel.activeDevices.collectAsStateWithLifecycle()
+    val closingsState by viewModel.closings.collectAsStateWithLifecycle()
+    val balances by viewModel.balances.collectAsStateWithLifecycle()
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(feedback) {
+        feedback?.let {
+            snackbarHostState.showSnackbar(it)
+            viewModel.clearFeedback()
+        }
+    }
+
+    val signOutAction: () -> Unit = {
+        performSignOut(
+            credentialManager = credentialManager,
+            scope = scope,
+            beforeSignOut = { viewModel.releaseCurrentDeviceForSignOut() },
+            onSignOutComplete = onSignedOut,
+        )
+    }
+
+    when (val gate = gateState) {
+        is AccountGateState.Checking -> {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+        }
+        is AccountGateState.Error -> {
+            DeviceRevokedScreen(
+                replacedByDeviceName = gate.message,
+                onReturnToLogin = signOutAction
+            )
+        }
+        is AccountGateState.SetupRequired -> {
+            SetupLinkedAccountScreen(
+                gmail = viewModel.userGmail,
+                suggestedAccountId = gate.suggestedAccountId,
+                isBusy = isBusy,
+                errorMessage = authError,
+                onSave = viewModel::setupNewAccount,
+                onSignOut = signOutAction
+            )
+        }
+        is AccountGateState.UnlockRequired -> {
+            UnlockAccountScreen(
+                account = gate.account,
+                deviceName = viewModel.currentDeviceName,
+                isBusy = isBusy,
+                errorMessage = authError,
+                onUnlock = viewModel::unlockWithIdAndPassword,
+                onSignOut = signOutAction
+            )
+        }
+        is AccountGateState.DeviceRevoked -> {
+            DeviceRevokedScreen(
+                replacedByDeviceName = gate.replacedByDeviceName,
+                onReturnToLogin = signOutAction
+            )
+        }
+        is AccountGateState.Unlocked -> {
+            var currentTab by remember { mutableStateOf(AppTab.HOME) }
+            var showEditor by remember { mutableStateOf(false) }
+            var editingTx by remember { mutableStateOf<CashTransaction?>(null) }
+            var initialType by remember { mutableStateOf(TxType.DEPOT) }
+
+            val activeDeviceCount = (activeDevicesState as? UiState.Success)?.data?.size ?: 1
+
+            val openAddSheet: (TxType) -> Unit = { type ->
+                editingTx = null
+                initialType = type
+                showEditor = true
+            }
+            val openEditSheet: (CashTransaction) -> Unit = { tx ->
+                editingTx = tx
+                initialType = tx.parsedType
+                showEditor = true
+            }
+
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val useRail = maxWidth >= 600.dp
+
+                Scaffold(
+                    snackbarHost = { SnackbarHost(snackbarHostState) },
+                    floatingActionButton = {
+                        if (currentTab == AppTab.HOME || currentTab == AppTab.LEDGER) {
+                            ExtendedFloatingActionButton(
+                                onClick = { openAddSheet(TxType.DEPOT) },
+                                icon = { Icon(Icons.Filled.Add, contentDescription = "Hanampy") },
+                                text = { Text("Hanampy") },
+                                modifier = Modifier.testTag("add_transaction_fab")
+                            )
+                        }
+                    },
+                    bottomBar = {
+                        if (!useRail) {
+                            NavigationBar {
+                                AppTab.entries.forEach { tab ->
+                                    val selected = currentTab == tab
+                                    NavigationBarItem(
+                                        selected = selected,
+                                        onClick = { currentTab = tab },
+                                        icon = {
+                                            Icon(
+                                                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                                contentDescription = tab.label
+                                            )
+                                        },
+                                        label = { Text(tab.label, maxLines = 1) },
+                                        modifier = Modifier.testTag(tab.tag)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                ) { innerPadding ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding)
+                    ) {
+                        if (useRail) {
+                            NavigationRail {
+                                AppTab.entries.forEach { tab ->
+                                    val selected = currentTab == tab
+                                    NavigationRailItem(
+                                        selected = selected,
+                                        onClick = { currentTab = tab },
+                                        icon = {
+                                            Icon(
+                                                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                                contentDescription = tab.label
+                                            )
+                                        },
+                                        label = { Text(tab.label) },
+                                        modifier = Modifier.testTag(tab.tag)
+                                    )
+                                }
+                            }
+                        }
+
+                        Box(modifier = Modifier.weight(1f)) {
+                            when (currentTab) {
+                                AppTab.HOME -> DashboardScreen(
+                                    account = account,
+                                    balances = balances,
+                                    activeDeviceCount = activeDeviceCount,
+                                    transactionsState = transactionsState,
+                                    onQuickAdd = openAddSheet,
+                                    onTransactionClick = openEditSheet,
+                                    onSeeAllClick = { currentTab = AppTab.LEDGER }
+                                )
+                                AppTab.LEDGER -> LedgerScreen(
+                                    transactionsState = transactionsState,
+                                    onTransactionClick = openEditSheet
+                                )
+                                AppTab.CLOSING -> ClosingScreen(
+                                    balances = balances,
+                                    closingsState = closingsState,
+                                    isBusy = isBusy,
+                                    onSaveClosing = viewModel::saveClosing
+                                )
+                                AppTab.SETTINGS -> SettingsScreen(
+                                    account = account,
+                                    currentDeviceId = viewModel.currentDeviceId,
+                                    activeDevicesState = activeDevicesState,
+                                    isBusy = isBusy,
+                                    onCopyIdNotice = { msg -> viewModel.showFeedback(msg) },
+                                    onUpdateShopAndOpenings = viewModel::updateShopAndOpenings,
+                                    onChangePassword = viewModel::changePassword,
+                                    onDisconnectOtherDevice = viewModel::disconnectOtherDevice,
+                                    onSignOut = signOutAction
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (showEditor) {
+                    TransactionEditorSheet(
+                        editingTx = editingTx,
+                        initialType = initialType,
+                        isBusy = isBusy,
+                        onDismiss = { showEditor = false },
+                        onSave = { txId, dateKey, op, type, customer, amount, comm, note, sms ->
+                            viewModel.saveTransaction(
+                                txId, dateKey, op, type, customer, amount, comm, note, sms
+                            ) { showEditor = false }
+                        },
+                        onDelete = { txId ->
+                            viewModel.deleteTransaction(txId) { showEditor = false }
+                        }
+                    )
+                }
+            }
+        }
+    }
+}

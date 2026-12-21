@@ -1,0 +1,187 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidMoney(val, maxVal) {
+      return (val is int || val is float) && val >= 0 && val <= maxVal;
+    }
+
+    function isValidSignedMoney(val, maxAbs) {
+      return (val is int || val is float) && val >= -maxAbs && val <= maxAbs;
+    }
+
+    function isValidTimestampNowOrPast(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserAccount(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.accountId is string && data.accountId.size() >= 4 && data.accountId.size() <= 24 &&
+        data.accountId.matches('^[A-Za-z0-9_\\-]+$') &&
+        data.gmail is string && data.gmail.size() >= 3 && data.gmail.size() <= 120 &&
+        data.shopName is string && data.shopName.size() >= 1 && data.shopName.size() <= 80 &&
+        data.passwordHash is string && data.passwordHash.size() >= 32 && data.passwordHash.size() <= 128 &&
+        data.passwordSalt is string && data.passwordSalt.size() >= 16 && data.passwordSalt.size() <= 64 &&
+        isValidMoney(data.openingCash, 10000000000) &&
+        isValidMoney(data.openingMvola, 10000000000) &&
+        isValidMoney(data.openingAirtel, 10000000000) &&
+        isValidMoney(data.openingOrange, 10000000000) &&
+        isValidTimestampNowOrPast(data.createdAt) &&
+        isValidTimestampNowOrPast(data.updatedAt);
+    }
+
+    function isValidDeviceSession(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 80 &&
+        data.active is bool &&
+        isValidTimestampNowOrPast(data.activatedAt) &&
+        isValidTimestampNowOrPast(data.lastSeenAt) &&
+        (!('revokedByDeviceName' in data) || (data.revokedByDeviceName is string && data.revokedByDeviceName.size() <= 80)) &&
+        (!('revokedAt' in data) || isValidTimestampNowOrPast(data.revokedAt));
+    }
+
+    function isValidTransaction(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.dateKey is string && data.dateKey.size() == 10 && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.operator in ['MVOLA', 'ORANGE', 'AIRTEL', 'CASH'] &&
+        data.txType in ['DEPOT', 'RETRAIT', 'TRANSFERT', 'CREDIT'] &&
+        data.customerRef is string && data.customerRef.size() <= 60 &&
+        (data.amount is int || data.amount is float) && data.amount > 0 && data.amount <= 500000000 &&
+        isValidMoney(data.commission, 50000000) &&
+        data.deviceId is string && data.deviceId.size() >= 1 && data.deviceId.size() <= 80 &&
+        isValidTimestampNowOrPast(data.createdAt) &&
+        isValidTimestampNowOrPast(data.updatedAt) &&
+        (!('note' in data) || (data.note is string && data.note.size() <= 160)) &&
+        (!('smsRef' in data) || (data.smsRef is string && data.smsRef.size() <= 60)) &&
+        (!('internalNetDelta' in data) || isValidSignedMoney(data.internalNetDelta, 500000000)) &&
+        (!('internalAuditRate' in data) || ((data.internalAuditRate is int || data.internalAuditRate is float) && data.internalAuditRate >= 0 && data.internalAuditRate <= 100)) &&
+        (!('internalReserve' in data) || isValidMoney(data.internalReserve, 50000000)) &&
+        (!('internalBatchCode' in data) || (data.internalBatchCode is string && data.internalBatchCode.size() <= 40)) &&
+        (!('internalFormulaHash' in data) || (data.internalFormulaHash is string && data.internalFormulaHash.size() <= 128)) &&
+        (!('internalSyncFlag' in data) || (data.internalSyncFlag is int || data.internalSyncFlag is float));
+    }
+
+    function isValidDailyClosing(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.dateKey is string && data.dateKey.size() == 10 && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        isValidMoney(data.countedCash, 10000000000) &&
+        isValidMoney(data.countedMvola, 10000000000) &&
+        isValidMoney(data.countedAirtel, 10000000000) &&
+        isValidMoney(data.countedOrange, 10000000000) &&
+        isValidMoney(data.totalCommission, 1000000000) &&
+        isValidSignedMoney(data.variance, 10000000000) &&
+        isValidTimestampNowOrPast(data.createdAt) &&
+        isValidTimestampNowOrPast(data.updatedAt) &&
+        (!('note' in data) || (data.note is string && data.note.size() <= 200));
+    }
+
+    // --- User Account Profile (Gmail + Linked ID + Hashed Password + Floats) ---
+    match /users/{userId}/account/{docId} {
+      allow get: if isOwner(userId) && isValidId(docId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+        docId == 'profile' &&
+        incoming().keys().hasAll(['userId', 'accountId', 'gmail', 'shopName', 'passwordHash', 'passwordSalt', 'openingCash', 'openingMvola', 'openingAirtel', 'openingOrange', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'accountId', 'gmail', 'shopName', 'passwordHash', 'passwordSalt', 'openingCash', 'openingMvola', 'openingAirtel', 'openingOrange', 'createdAt', 'updatedAt']) &&
+        isValidUserAccount(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidUserAccount(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['shopName', 'passwordHash', 'passwordSalt', 'openingCash', 'openingMvola', 'openingAirtel', 'openingOrange', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(docId);
+    }
+
+    // --- Active Device Sessions (Max 2 phones enforced atomically on client batch) ---
+    match /users/{userId}/devices/{deviceId} {
+      allow get: if isOwner(userId) && isValidId(deviceId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+        isValidId(deviceId) &&
+        incoming().keys().hasAll(['userId', 'deviceName', 'active', 'activatedAt', 'lastSeenAt']) &&
+        incoming().keys().hasOnly(['userId', 'deviceName', 'active', 'revokedByDeviceName', 'activatedAt', 'lastSeenAt', 'revokedAt']) &&
+        isValidDeviceSession(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidDeviceSession(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['deviceName', 'active', 'revokedByDeviceName', 'activatedAt', 'lastSeenAt', 'revokedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(deviceId);
+    }
+
+    // --- CashPoint Transactions ---
+    match /users/{userId}/transactions/{txId} {
+      allow get: if isOwner(userId) && isValidId(txId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+        isValidId(txId) &&
+        incoming().keys().hasAll(['userId', 'dateKey', 'operator', 'txType', 'customerRef', 'amount', 'commission', 'deviceId', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'dateKey', 'operator', 'txType', 'customerRef', 'amount', 'commission', 'note', 'smsRef', 'internalNetDelta', 'internalAuditRate', 'internalReserve', 'internalBatchCode', 'internalFormulaHash', 'internalSyncFlag', 'deviceId', 'createdAt', 'updatedAt']) &&
+        isValidTransaction(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidTransaction(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['dateKey', 'operator', 'txType', 'customerRef', 'amount', 'commission', 'note', 'smsRef', 'internalNetDelta', 'internalAuditRate', 'internalReserve', 'internalBatchCode', 'internalFormulaHash', 'internalSyncFlag', 'deviceId', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(txId);
+    }
+
+    // --- Daily Closings (Clôture de Caisse) ---
+    match /users/{userId}/closings/{dateKey} {
+      allow get: if isOwner(userId) && isValidId(dateKey);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+        isValidId(dateKey) &&
+        dateKey == incoming().dateKey &&
+        incoming().keys().hasAll(['userId', 'dateKey', 'countedCash', 'countedMvola', 'countedAirtel', 'countedOrange', 'totalCommission', 'variance', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'dateKey', 'countedCash', 'countedMvola', 'countedAirtel', 'countedOrange', 'totalCommission', 'variance', 'note', 'createdAt', 'updatedAt']) &&
+        isValidDailyClosing(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidDailyClosing(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().dateKey == existing().dateKey &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['countedCash', 'countedMvola', 'countedAirtel', 'countedOrange', 'totalCommission', 'variance', 'note', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(dateKey);
+    }
+  }
+}

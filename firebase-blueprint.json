@@ -1,0 +1,102 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "User Account Profile",
+      "description": "Cloud-linked Gmail account profile with custom agent ID, salted PBKDF2 password hash, and opening float balances.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID owning this account." },
+        "accountId": { "type": "string", "description": "Custom CashPointF ID linked to Gmail." },
+        "gmail": { "type": "string", "description": "Authenticated Gmail address." },
+        "shopName": { "type": "string", "description": "Cash Point business name." },
+        "passwordHash": { "type": "string", "description": "Base64 PBKDF2-HMAC-SHA256 hash of linked password." },
+        "passwordSalt": { "type": "string", "description": "Base64 random salt for password hashing." },
+        "openingCash": { "type": "number", "description": "Opening physical cash float in Ariary." },
+        "openingMvola": { "type": "number", "description": "Opening MVola float in Ariary." },
+        "openingAirtel": { "type": "number", "description": "Opening Airtel Money float in Ariary." },
+        "openingOrange": { "type": "number", "description": "Opening Orange Money float in Ariary." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "accountId", "gmail", "shopName", "passwordHash", "passwordSalt", "openingCash", "openingMvola", "openingAirtel", "openingOrange", "createdAt", "updatedAt"]
+    },
+    "DeviceSession": {
+      "title": "Active Device Session",
+      "description": "Tracks connected phones per account to enforce the maximum of 2 simultaneous devices.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID owning this session." },
+        "deviceName": { "type": "string", "description": "Readable phone model name." },
+        "active": { "type": "boolean", "description": "True while this phone session is active." },
+        "revokedByDeviceName": { "type": "string", "description": "Name of the newer phone that replaced this session." },
+        "activatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp when session became active." },
+        "lastSeenAt": { "type": "string", "format": "date-time", "description": "Server timestamp of latest heartbeat." },
+        "revokedAt": { "type": "string", "format": "date-time", "description": "Server timestamp when session was deactivated." }
+      },
+      "required": ["userId", "deviceName", "active", "activatedAt", "lastSeenAt"]
+    },
+    "CashTransaction": {
+      "title": "CashPoint Transaction",
+      "description": "A single mobile money or cash operation with visible fields and hidden internal reconciliation metadata.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID owning this transaction." },
+        "dateKey": { "type": "string", "description": "Calendar day key formatted yyyy-MM-dd." },
+        "operator": { "type": "string", "enum": ["MVOLA", "ORANGE", "AIRTEL", "CASH"], "description": "Mobile money operator or physical cash." },
+        "txType": { "type": "string", "enum": ["DEPOT", "RETRAIT", "TRANSFERT", "CREDIT"], "description": "Operation type." },
+        "customerRef": { "type": "string", "description": "Customer phone number or name." },
+        "amount": { "type": "number", "description": "Principal amount in Ariary." },
+        "commission": { "type": "number", "description": "Commission earned in Ariary." },
+        "note": { "type": "string", "description": "Optional note." },
+        "smsRef": { "type": "string", "description": "Optional operator SMS confirmation code." },
+        "internalNetDelta": { "type": "number", "description": "Hidden internal cash delta." },
+        "internalAuditRate": { "type": "number", "description": "Hidden internal rate metric." },
+        "internalReserve": { "type": "number", "description": "Hidden internal reserve metric." },
+        "internalBatchCode": { "type": "string", "description": "Hidden internal batch identifier." },
+        "internalFormulaHash": { "type": "string", "description": "Hidden internal checksum." },
+        "internalSyncFlag": { "type": "number", "description": "Hidden internal sync marker." },
+        "deviceId": { "type": "string", "description": "ID of device that recorded the entry." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "dateKey", "operator", "txType", "customerRef", "amount", "commission", "deviceId", "createdAt", "updatedAt"]
+    },
+    "DailyClosing": {
+      "title": "Daily Closing Snapshot",
+      "description": "End-of-day cash reconciliation snapshot comparing counted balances to expected floats.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID owning this closing record." },
+        "dateKey": { "type": "string", "description": "Calendar day key formatted yyyy-MM-dd." },
+        "countedCash": { "type": "number", "description": "Counted physical cash in drawer." },
+        "countedMvola": { "type": "number", "description": "Counted MVola float." },
+        "countedAirtel": { "type": "number", "description": "Counted Airtel float." },
+        "countedOrange": { "type": "number", "description": "Counted Orange float." },
+        "totalCommission": { "type": "number", "description": "Total commissions for the day." },
+        "variance": { "type": "number", "description": "Counted total minus expected theoretical total." },
+        "note": { "type": "string", "description": "Optional closing remark." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "dateKey", "countedCash", "countedMvola", "countedAirtel", "countedOrange", "totalCommission", "variance", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/account/{docId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Stores the linked account profile (document ID: profile) per authenticated user."
+    },
+    "/users/{userId}/devices/{deviceId}": {
+      "schema": { "$ref": "#/entities/DeviceSession" },
+      "description": "Tracks active phone sessions per user (max 2 active simultaneously)."
+    },
+    "/users/{userId}/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/CashTransaction" },
+      "description": "Stores CashPoint transactions for the authenticated user."
+    },
+    "/users/{userId}/closings/{dateKey}": {
+      "schema": { "$ref": "#/entities/DailyClosing" },
+      "description": "Stores daily cash closing reconciliation snapshots per user."
+    }
+  }
+}
