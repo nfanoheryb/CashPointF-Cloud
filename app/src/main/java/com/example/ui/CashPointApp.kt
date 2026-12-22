@@ -64,10 +64,10 @@ enum class AppTab(
     val unselectedIcon: ImageVector,
     val tag: String,
 ) {
-    HOME("Anio", Icons.Filled.Dashboard, Icons.Outlined.Dashboard, "nav_home"),
-    LEDGER("Lisitra", Icons.AutoMirrored.Filled.ReceiptLong, Icons.AutoMirrored.Outlined.ReceiptLong, "nav_ledger"),
+    HOME("Topimaso", Icons.Filled.Dashboard, Icons.Outlined.Dashboard, "nav_home"),
+    LEDGER("Tabilao", Icons.AutoMirrored.Filled.ReceiptLong, Icons.AutoMirrored.Outlined.ReceiptLong, "nav_ledger"),
     CLOSING("Famaranana", Icons.AutoMirrored.Filled.FactCheck, Icons.AutoMirrored.Outlined.FactCheck, "nav_closing"),
-    SETTINGS("Fikirana", Icons.Filled.Settings, Icons.Outlined.Settings, "nav_settings"),
+    SETTINGS("Paramètres", Icons.Filled.Settings, Icons.Outlined.Settings, "nav_settings"),
 }
 
 @Composable
@@ -89,6 +89,7 @@ fun AuthenticatedCashPointApp(
     val closingsState by viewModel.closings.collectAsStateWithLifecycle()
     val tariffConfig by viewModel.tariffConfig.collectAsStateWithLifecycle()
     val balances by viewModel.balances.collectAsStateWithLifecycle()
+    val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(feedback) {
@@ -149,6 +150,8 @@ fun AuthenticatedCashPointApp(
             var currentTab by remember { mutableStateOf(AppTab.HOME) }
             var showEditor by remember { mutableStateOf(false) }
             var showSmsImport by remember { mutableStateOf(false) }
+            var openSmsWithPaste by remember { mutableStateOf(false) }
+            var openLedgerPendingFrais by remember { mutableStateOf(false) }
             var showTariffTable by remember { mutableStateOf(false) }
             var editingTx by remember { mutableStateOf<CashTransaction?>(null) }
             var initialType by remember { mutableStateOf(TxType.DEPOT) }
@@ -238,12 +241,32 @@ fun AuthenticatedCashPointApp(
                                     transactionsState = transactionsState,
                                     onQuickAdd = openAddSheet,
                                     onTransactionClick = openEditSheet,
-                                    onSeeAllClick = { currentTab = AppTab.LEDGER },
-                                    onOpenSmsImport = { showSmsImport = true },
+                                    onSeeAllClick = {
+                                        openLedgerPendingFrais = false
+                                        currentTab = AppTab.LEDGER
+                                    },
+                                    onOpenSmsImport = {
+                                        openSmsWithPaste = false
+                                        showSmsImport = true
+                                    },
+                                    onOpenPasteSms = {
+                                        openSmsWithPaste = true
+                                        showSmsImport = true
+                                    },
                                     onOpenTariffTable = { showTariffTable = true },
+                                    onOpenPendingFrais = {
+                                        openLedgerPendingFrais = true
+                                        currentTab = AppTab.LEDGER
+                                    },
+                                    isOnline = isOnline,
                                 )
                                 AppTab.LEDGER -> LedgerScreen(
                                     transactionsState = transactionsState,
+                                    initialNeedsFraisOnly = openLedgerPendingFrais,
+                                    onOpenPasteSms = {
+                                        openSmsWithPaste = true
+                                        showSmsImport = true
+                                    },
                                     onTransactionClick = openEditSheet
                                 )
                                 AppTab.CLOSING -> ClosingScreen(
@@ -256,13 +279,19 @@ fun AuthenticatedCashPointApp(
                                     account = account,
                                     currentDeviceId = viewModel.currentDeviceId,
                                     activeDevicesState = activeDevicesState,
+                                    transactions = existingTxList,
+                                    tariffConfig = tariffConfig,
                                     isBusy = isBusy,
                                     onCopyIdNotice = { msg -> viewModel.showFeedback(msg) },
                                     onUpdateShopAndOpenings = viewModel::updateShopAndOpenings,
                                     onChangePassword = viewModel::changePassword,
                                     onDisconnectOtherDevice = viewModel::disconnectOtherDevice,
-                                    onOpenSmsImport = { showSmsImport = true },
+                                    onOpenSmsImport = {
+                                        openSmsWithPaste = false
+                                        showSmsImport = true
+                                    },
                                     onOpenTariffTable = { showTariffTable = true },
+                                    onRestoreBackupJson = viewModel::restoreBackupJson,
                                     onSignOut = signOutAction
                                 )
                             }
@@ -273,7 +302,9 @@ fun AuthenticatedCashPointApp(
                 if (showSmsImport) {
                     SmsImportScreen(
                         existingTransactions = existingTxList,
+                        tariffConfig = tariffConfig,
                         isBusy = isBusy,
+                        startWithPasteExpanded = openSmsWithPaste,
                         onImportSelected = { items ->
                             viewModel.importSmsTransactions(items) { count ->
                                 if (count > 0) showSmsImport = false
@@ -297,11 +328,23 @@ fun AuthenticatedCashPointApp(
                     TransactionEditorSheet(
                         editingTx = editingTx,
                         initialType = initialType,
+                        tariffConfig = tariffConfig,
                         isBusy = isBusy,
                         onDismiss = { showEditor = false },
-                        onSave = { txId, dateKey, op, type, customer, amount, comm, note, sms ->
+                        onSave = { txId, dateKey, op, type, customer, amount, comm, frais, note, sms, smsTime, balanceAfter ->
                             viewModel.saveTransaction(
-                                txId, dateKey, op, type, customer, amount, comm, note, sms
+                                txId = txId,
+                                dateKey = dateKey,
+                                operator = op,
+                                txType = type,
+                                customerRef = customer,
+                                amount = amount,
+                                commission = comm,
+                                frais = frais,
+                                note = note,
+                                smsRef = sms,
+                                smsTime = smsTime,
+                                balanceAfter = balanceAfter,
                             ) { showEditor = false }
                         },
                         onDelete = { txId ->

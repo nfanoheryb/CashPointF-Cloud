@@ -4,11 +4,14 @@ import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
+import com.google.android.gms.tasks.Task
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -17,6 +20,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToLong
 
 class CashPointRepository(
@@ -26,6 +30,20 @@ class CashPointRepository(
     companion object {
         const val MAX_ACTIVE_DEVICES = 2
         private const val PROFILE_DOC_ID = "profile"
+        private const val SERVER_TIMEOUT_MS = 4_500L
+    }
+
+    /**
+     * Firestore immediately writes mutations to the persistent offline SQLite cache
+     * before returning the Task, so we must NOT block forever on .await() when offline.
+     * Returns true if queued locally for auto-sync when data returns.
+     */
+    private suspend fun <T> Task<T>.awaitOrQueueOffline(isOnline: Boolean): Boolean {
+        if (!isOnline) return true
+        return withTimeoutOrNull(SERVER_TIMEOUT_MS) {
+            this@awaitOrQueueOffline.await()
+            false
+        } ?: true
     }
 
     private fun requireUserId(): String =
@@ -92,7 +110,7 @@ class CashPointRepository(
         )
     }
 
-    suspend fun saveTariffs(config: TariffConfig): Result<Unit> {
+    suspend fun saveTariffs(config: TariffConfig, isOnline: Boolean = true): Result<Boolean> {
         val uid = auth.currentUser?.uid
         val path = "users/${uid ?: "unauthenticated"}/settings/tariffs"
         return try {
@@ -127,8 +145,8 @@ class CashPointRepository(
                 "jiramaTiers" to jiramaPayload,
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
-            tariffsDocRef(activeUid).set(docPayload).await()
-            Result.success(Unit)
+            val queued = tariffsDocRef(activeUid).set(docPayload).awaitOrQueueOffline(isOnline)
+            Result.success(queued)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -139,10 +157,16 @@ class CashPointRepository(
 
     // --- Account Profile (Gmail + Linked ID + Hashed Password) ---
 
-    suspend fun fetchAccountProfile(userId: String): Result<UserAccount?> {
+    suspend fun fetchAccountProfile(userId: String, isOnline: Boolean = true): Result<UserAccount?> {
         val path = "users/$userId/account/$PROFILE_DOC_ID"
         return try {
-            val snap = accountDocRef(userId).get().await()
+            val snap = if (isOnline) {
+                withTimeoutOrNull(SERVER_TIMEOUT_MS) {
+                    accountDocRef(userId).get().await()
+                } ?: accountDocRef(userId).get(Source.CACHE).await()
+            } else {
+                accountDocRef(userId).get(Source.CACHE).await()
+            }
             val account = if (snap.exists()) {
                 snap.toObject(UserAccount::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
             } else {
@@ -152,8 +176,19 @@ class CashPointRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.GET, path)
-            Result.failure(e)
+            // Try local Firestore cache as fallback when server is unreachable
+            val cached = runCatching {
+                val cSnap = accountDocRef(userId).get(Source.CACHE).await()
+                if (cSnap.exists()) {
+                    cSnap.toObject(UserAccount::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                } else null
+            }
+            if (cached.isSuccess) {
+                cached
+            } else {
+                handleFirestoreError(e, OperationType.GET, path)
+                Result.failure(e)
+            }
         }
     }
 
@@ -211,7 +246,7 @@ class CashPointRepository(
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
-            accountDocRef(activeUid).set(payload).await()
+            accountDocRef(activeUid).set(payload).awaitOrQueueOffline(true)
             val saved = UserAccount(
                 id = PROFILE_DOC_ID,
                 userId = activeUid,
@@ -242,14 +277,15 @@ class CashPointRepository(
         openingMvola: Long,
         openingAirtel: Long,
         openingOrange: Long,
-    ): Result<Unit> {
+        isOnline: Boolean = true,
+    ): Result<Boolean> {
         val uid = auth.currentUser?.uid
         val path = "users/${uid ?: "unauthenticated"}/account/$PROFILE_DOC_ID"
         return try {
             val activeUid = requireUserId()
             val cleanShop = shopName.trim().take(80)
             require(cleanShop.isNotEmpty()) { "Tsy azo avela foana ny anaran'ny Cash Point." }
-            accountDocRef(activeUid).update(
+            val queued = accountDocRef(activeUid).update(
                 mapOf(
                     "shopName" to cleanShop,
                     "openingCash" to openingCash.coerceIn(0L, 10_000_000_000L),
@@ -258,8 +294,8 @@ class CashPointRepository(
                     "openingOrange" to openingOrange.coerceIn(0L, 10_000_000_000L),
                     "updatedAt" to FieldValue.serverTimestamp(),
                 )
-            ).await()
-            Result.success(Unit)
+            ).awaitOrQueueOffline(isOnline)
+            Result.success(queued)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -268,21 +304,21 @@ class CashPointRepository(
         }
     }
 
-    suspend fun updateLinkedPassword(newPassword: String): Result<Unit> {
+    suspend fun updateLinkedPassword(newPassword: String, isOnline: Boolean = true): Result<Boolean> {
         val uid = auth.currentUser?.uid
         val path = "users/${uid ?: "unauthenticated"}/account/$PROFILE_DOC_ID"
         return try {
             val activeUid = requireUserId()
             require(newPassword.length >= 6) { "Ny tenimiafina vaovao dia tokony ho farafahakeliny 6 soratra." }
             val hashed = PasswordHasher.hashPassword(newPassword)
-            accountDocRef(activeUid).update(
+            val queued = accountDocRef(activeUid).update(
                 mapOf(
                     "passwordHash" to hashed.hashBase64,
                     "passwordSalt" to hashed.saltBase64,
                     "updatedAt" to FieldValue.serverTimestamp(),
                 )
-            ).await()
-            Result.success(Unit)
+            ).awaitOrQueueOffline(isOnline)
+            Result.success(queued)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -298,17 +334,27 @@ class CashPointRepository(
      * Enforces MAX_ACTIVE_DEVICES = 2: if 2 other phones are already active,
      * the oldest active phone is automatically deactivated (revoked) so the 3rd phone replaces the 1st.
      */
-    suspend fun activateDeviceSession(deviceId: String, deviceName: String): Result<List<String>> {
+    suspend fun activateDeviceSession(
+        deviceId: String,
+        deviceName: String,
+        isOnline: Boolean = true,
+    ): Result<List<String>> {
         val uid = auth.currentUser?.uid
         val path = "users/${uid ?: "unauthenticated"}/devices/$deviceId"
+        if (!isOnline) {
+            // Allow immediate offline entry; session sync runs automatically when data returns
+            return Result.success(emptyList())
+        }
         return try {
             val activeUid = requireUserId()
             val cleanName = deviceName.trim().ifBlank { "Finday Android" }.take(80)
 
-            val activeSnap = devicesCol(activeUid)
-                .whereEqualTo("active", true)
-                .get()
-                .await()
+            val activeSnap = withTimeoutOrNull(SERVER_TIMEOUT_MS) {
+                devicesCol(activeUid)
+                    .whereEqualTo("active", true)
+                    .get()
+                    .await()
+            } ?: return Result.success(emptyList())
 
             val activeDevices = activeSnap.toObjects(
                 DeviceSession::class.java,
@@ -364,30 +410,35 @@ class CashPointRepository(
                 )
             }
 
-            batch.commit().await()
+            batch.commit().awaitOrQueueOffline(true)
             Result.success(devicesToRevoke.map { it.deviceName })
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, path)
-            Result.failure(e)
+            // Do not lock the user out when network drops mid-login
+            Result.success(emptyList())
         }
     }
 
-    suspend fun deactivateDevice(deviceId: String, revokedByName: String): Result<Unit> {
+    suspend fun deactivateDevice(
+        deviceId: String,
+        revokedByName: String,
+        isOnline: Boolean = true,
+    ): Result<Boolean> {
         val uid = auth.currentUser?.uid
         val path = "users/${uid ?: "unauthenticated"}/devices/$deviceId"
         return try {
             val activeUid = requireUserId()
-            devicesCol(activeUid).document(deviceId).update(
+            val queued = devicesCol(activeUid).document(deviceId).update(
                 mapOf(
                     "active" to false,
                     "revokedByDeviceName" to revokedByName.trim().ifBlank { "Finday Android" }.take(80),
                     "revokedAt" to FieldValue.serverTimestamp(),
                     "lastSeenAt" to FieldValue.serverTimestamp(),
                 )
-            ).await()
-            Result.success(Unit)
+            ).awaitOrQueueOffline(isOnline)
+            Result.success(queued)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -466,7 +517,8 @@ class CashPointRepository(
         balanceAfter: Long? = null,
         frais: Long? = null,
         tariffConfig: TariffConfig = TariffTables.defaultConfig(),
-    ): Result<Unit> {
+        isOnline: Boolean = true,
+    ): Result<Boolean> {
         val uid = auth.currentUser?.uid
         val path = "users/${uid ?: "unauthenticated"}/transactions"
         return try {
@@ -496,7 +548,7 @@ class CashPointRepository(
             val batchCode = "B-$dateKey".take(40)
             val formulaHash = PasswordHasher.computeInternalChecksum(accountId, dateKey, amount, operator.name)
 
-            if (txId.isNullOrBlank()) {
+            val queued = if (txId.isNullOrBlank()) {
                 val newRef = transactionsCol(activeUid).document()
                 val payload = mapOf(
                     "userId" to activeUid,
@@ -521,7 +573,7 @@ class CashPointRepository(
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp(),
                 ).filterValues { it != null }
-                newRef.set(payload).await()
+                newRef.set(payload).awaitOrQueueOffline(isOnline)
             } else {
                 val updateRef = transactionsCol(activeUid).document(txId)
                 val updateMap = mutableMapOf<String, Any>(
@@ -545,9 +597,9 @@ class CashPointRepository(
                 if (cleanTime != null) updateMap["smsTime"] = cleanTime else updateMap["smsTime"] = FieldValue.delete()
                 if (cleanBalance != null) updateMap["balanceAfter"] = cleanBalance else updateMap["balanceAfter"] = FieldValue.delete()
                 if (cleanFrais != null) updateMap["frais"] = cleanFrais else updateMap["frais"] = FieldValue.delete()
-                updateRef.update(updateMap).await()
+                updateRef.update(updateMap).awaitOrQueueOffline(isOnline)
             }
-            Result.success(Unit)
+            Result.success(queued)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -561,14 +613,16 @@ class CashPointRepository(
         accountId: String,
         deviceId: String,
         tariffConfig: TariffConfig = TariffTables.defaultConfig(),
-    ): Result<Int> {
+        isOnline: Boolean = true,
+    ): Result<Pair<Int, Boolean>> {
         val uid = auth.currentUser?.uid
         val path = "users/${uid ?: "unauthenticated"}/transactions"
         return try {
             val activeUid = requireUserId()
-            if (items.isEmpty()) return Result.success(0)
+            if (items.isEmpty()) return Result.success(0 to false)
 
             var importedCount = 0
+            var anyQueuedOffline = false
             val chunks = items.chunked(400)
             for (chunk in chunks) {
                 val batch = db.batch()
@@ -619,9 +673,11 @@ class CashPointRepository(
                     batch.set(ref, payload)
                     importedCount++
                 }
-                batch.commit().await()
+                if (batch.commit().awaitOrQueueOffline(isOnline)) {
+                    anyQueuedOffline = true
+                }
             }
-            Result.success(importedCount)
+            Result.success(importedCount to anyQueuedOffline)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -630,14 +686,14 @@ class CashPointRepository(
         }
     }
 
-    suspend fun deleteTransaction(txId: String): Result<Unit> {
+    suspend fun deleteTransaction(txId: String, isOnline: Boolean = true): Result<Boolean> {
         val uid = auth.currentUser?.uid
         val path = "users/${uid ?: "unauthenticated"}/transactions/$txId"
         return try {
             val activeUid = requireUserId()
             require(txId.isNotBlank())
-            transactionsCol(activeUid).document(txId).delete().await()
-            Result.success(Unit)
+            val queued = transactionsCol(activeUid).document(txId).delete().awaitOrQueueOffline(isOnline)
+            Result.success(queued)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -673,7 +729,8 @@ class CashPointRepository(
         totalCommission: Long,
         variance: Long,
         note: String?,
-    ): Result<Unit> {
+        isOnline: Boolean = true,
+    ): Result<Boolean> {
         val uid = auth.currentUser?.uid
         val path = "users/${uid ?: "unauthenticated"}/closings/$dateKey"
         return try {
@@ -681,37 +738,20 @@ class CashPointRepository(
             require(dateKey.matches(Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")))
             val cleanNote = note?.trim()?.take(200)?.takeIf { it.isNotEmpty() }
             val ref = closingsCol(activeUid).document(dateKey)
-            val existing = ref.get().await()
-
-            if (existing.exists()) {
-                val updates = mutableMapOf<String, Any>(
-                    "countedCash" to countedCash.coerceIn(0L, 10_000_000_000L),
-                    "countedMvola" to countedMvola.coerceIn(0L, 10_000_000_000L),
-                    "countedAirtel" to countedAirtel.coerceIn(0L, 10_000_000_000L),
-                    "countedOrange" to countedOrange.coerceIn(0L, 10_000_000_000L),
-                    "totalCommission" to totalCommission.coerceIn(0L, 1_000_000_000L),
-                    "variance" to variance.coerceIn(-10_000_000_000L, 10_000_000_000L),
-                    "updatedAt" to FieldValue.serverTimestamp(),
-                )
-                if (cleanNote != null) updates["note"] = cleanNote else updates["note"] = FieldValue.delete()
-                ref.update(updates).await()
-            } else {
-                val payload = mapOf(
-                    "userId" to activeUid,
-                    "dateKey" to dateKey,
-                    "countedCash" to countedCash.coerceIn(0L, 10_000_000_000L),
-                    "countedMvola" to countedMvola.coerceIn(0L, 10_000_000_000L),
-                    "countedAirtel" to countedAirtel.coerceIn(0L, 10_000_000_000L),
-                    "countedOrange" to countedOrange.coerceIn(0L, 10_000_000_000L),
-                    "totalCommission" to totalCommission.coerceIn(0L, 1_000_000_000L),
-                    "variance" to variance.coerceIn(-10_000_000_000L, 10_000_000_000L),
-                    "note" to cleanNote,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp(),
-                ).filterValues { it != null }
-                ref.set(payload).await()
-            }
-            Result.success(Unit)
+            val payload = mutableMapOf<String, Any>(
+                "userId" to activeUid,
+                "dateKey" to dateKey,
+                "countedCash" to countedCash.coerceIn(0L, 10_000_000_000L),
+                "countedMvola" to countedMvola.coerceIn(0L, 10_000_000_000L),
+                "countedAirtel" to countedAirtel.coerceIn(0L, 10_000_000_000L),
+                "countedOrange" to countedOrange.coerceIn(0L, 10_000_000_000L),
+                "totalCommission" to totalCommission.coerceIn(0L, 1_000_000_000L),
+                "variance" to variance.coerceIn(-10_000_000_000L, 10_000_000_000L),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            if (cleanNote != null) payload["note"] = cleanNote
+            val queued = ref.set(payload, SetOptions.merge()).awaitOrQueueOffline(isOnline)
+            Result.success(queued)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

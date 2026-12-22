@@ -2,24 +2,35 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -33,16 +44,27 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.CashOperator
 import com.example.data.CashTransaction
+import com.example.data.ExportUtils
+import com.example.data.TxType
 import com.example.data.UiState
+import com.example.data.displayCategoryLabel
+import com.example.data.isIncomingTransfer
+import com.example.data.needsFraisReview
 import com.example.data.todayDateKey
 import com.example.data.yesterdayDateKey
 import com.example.ui.components.EmptyTransactionsPlaceholder
 import com.example.ui.components.TransactionRowCard
 import com.example.ui.components.formatAriary
+import com.example.ui.components.operatorStyle
 import com.example.ui.theme.MonoAmountSmall
 import com.example.ui.theme.NegativeRed
 import com.example.ui.theme.PositiveGreen
@@ -53,55 +75,88 @@ private enum class DateScope(val label: String) {
     ALL("Rehetra")
 }
 
+private enum class LedgerTypeFilter(val label: String) {
+    ALL("Rehetra"),
+    DEPOT("Dépôt"),
+    RETRAIT("Retrait"),
+    FAHANA("Fahana"),
+    FAKTIORA("Faktiora"),
+    TRANSFER_IN("Afindra Miditra"),
+    TRANSFER_OUT("Afindra Mivoaka"),
+    NEEDS_FRAIS("Mila sarany"),
+}
+
+private enum class LedgerViewMode(val label: String) {
+    TABLE("Tabilao"),
+    CARDS("Karitra"),
+}
+
 @Composable
 fun LedgerScreen(
     transactionsState: UiState<List<CashTransaction>>,
+    initialNeedsFraisOnly: Boolean = false,
+    onOpenPasteSms: () -> Unit,
     onTransactionClick: (CashTransaction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
     var selectedOperator by remember { mutableStateOf<CashOperator?>(null) }
     var dateScope by remember { mutableStateOf(DateScope.ALL) }
+    var typeFilter by remember(initialNeedsFraisOnly) {
+        mutableStateOf(if (initialNeedsFraisOnly) LedgerTypeFilter.NEEDS_FRAIS else LedgerTypeFilter.ALL)
+    }
+    var viewMode by remember { mutableStateOf(LedgerViewMode.TABLE) }
 
     val todayKey = remember { todayDateKey() }
     val yesterdayKey = remember { yesterdayDateKey() }
 
-    val filteredList = remember(transactionsState, searchQuery, selectedOperator, dateScope) {
-        val all = (transactionsState as? UiState.Success)?.data ?: emptyList()
-        all.filter { tx ->
+    val allItems = (transactionsState as? UiState.Success)?.data ?: emptyList()
+
+    val filteredList = remember(allItems, searchQuery, selectedOperator, dateScope, typeFilter) {
+        val q = searchQuery.trim().lowercase()
+        allItems.filter { tx ->
             val matchesDate = when (dateScope) {
                 DateScope.TODAY -> tx.dateKey == todayKey
                 DateScope.YESTERDAY -> tx.dateKey == yesterdayKey
                 DateScope.ALL -> true
             }
             val matchesOp = selectedOperator == null || tx.parsedOperator == selectedOperator
-            val q = searchQuery.trim().lowercase()
+            val matchesType = when (typeFilter) {
+                LedgerTypeFilter.ALL -> true
+                LedgerTypeFilter.DEPOT -> tx.parsedType == TxType.DEPOT
+                LedgerTypeFilter.RETRAIT -> tx.parsedType == TxType.RETRAIT
+                LedgerTypeFilter.FAHANA -> tx.parsedType == TxType.CREDIT
+                LedgerTypeFilter.FAKTIORA -> tx.parsedType == TxType.JIRAMA
+                LedgerTypeFilter.TRANSFER_IN -> tx.isIncomingTransfer()
+                LedgerTypeFilter.TRANSFER_OUT -> tx.parsedType == TxType.TRANSFERT && !tx.isIncomingTransfer()
+                LedgerTypeFilter.NEEDS_FRAIS -> tx.needsFraisReview()
+            }
             val matchesSearch = q.isEmpty() ||
                 tx.customerRef.lowercase().contains(q) ||
                 tx.smsRef.orEmpty().lowercase().contains(q) ||
                 tx.note.orEmpty().lowercase().contains(q) ||
                 tx.parsedOperator.label.lowercase().contains(q) ||
-                tx.parsedType.label.lowercase().contains(q)
-            matchesDate && matchesOp && matchesSearch
+                tx.displayCategoryLabel().lowercase().contains(q)
+            matchesDate && matchesOp && matchesType && matchesSearch
         }
     }
 
     val totalIn = remember(filteredList) {
         filteredList.filter { tx ->
-            val incomingTransfer = tx.parsedType == com.example.data.TxType.TRANSFERT &&
-                tx.note?.contains("azo", ignoreCase = true) == true
-            if (incomingTransfer) false else tx.parsedType.cashMultiplier > 0L
+            if (tx.isIncomingTransfer()) false else tx.parsedType.cashMultiplier > 0L
         }.sumOf { it.amount }
     }
     val totalOut = remember(filteredList) {
         filteredList.filter { tx ->
-            val incomingTransfer = tx.parsedType == com.example.data.TxType.TRANSFERT &&
-                tx.note?.contains("azo", ignoreCase = true) == true
-            if (incomingTransfer) true else tx.parsedType.cashMultiplier < 0L
+            if (tx.isIncomingTransfer()) true else tx.parsedType.cashMultiplier < 0L
         }.sumOf { it.amount }
     }
     val totalComm = remember(filteredList) {
         filteredList.sumOf { it.commission }
+    }
+    val totalVolume = remember(filteredList) {
+        filteredList.sumOf { it.amount }
     }
 
     LazyColumn(
@@ -109,14 +164,63 @@ fun LedgerScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 100.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        // Header with Paste SMS & CSV Export buttons
         item {
-            Text(
-                text = "Lisitry ny fifanakalozana",
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onBackground
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Tabilao",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Text(
+                        text = "${filteredList.size} amin'ny ${allItems.size} voatahiry",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        IconButton(
+                            onClick = onOpenPasteSms,
+                            modifier = Modifier.testTag("ledger_paste_sms_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.ContentPaste,
+                                contentDescription = "Coller SMS",
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        IconButton(
+                            onClick = { ExportUtils.shareCsv(context, filteredList, "Tabilao") },
+                            enabled = filteredList.isNotEmpty(),
+                            modifier = Modifier.testTag("ledger_export_csv_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Download,
+                                contentDescription = "Zarao CSV",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         // Search Bar
@@ -124,7 +228,7 @@ fun LedgerScreen(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("Karohy laharana, mpanjifa, ref SMS...") },
+                placeholder = { Text("Hitady anarana, ref...") },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 trailingIcon = {
                     if (searchQuery.isNotEmpty()) {
@@ -143,8 +247,8 @@ fun LedgerScreen(
 
         // Date Scope Chips
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DateScope.entries.forEach { scope ->
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(DateScope.entries) { scope ->
                     FilterChip(
                         selected = dateScope == scope,
                         onClick = { dateScope = scope },
@@ -177,7 +281,65 @@ fun LedgerScreen(
             }
         }
 
-        // Summary Strip (In / Out / Commission)
+        // Type Filter Chips (Rehetra / Dépôt / Retrait / Fahana / Faktiora / Afindra Miditra / Afindra Mivoaka / Mila sarany)
+        item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(LedgerTypeFilter.entries) { filter ->
+                    FilterChip(
+                        selected = typeFilter == filter,
+                        onClick = { typeFilter = if (typeFilter == filter) LedgerTypeFilter.ALL else filter },
+                        label = { Text(filter.label) },
+                        modifier = Modifier.testTag("type_filter_${filter.name.lowercase()}")
+                    )
+                }
+            }
+        }
+
+        // Segmented Toggle: Tabilao / Karitra
+        item {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    LedgerViewMode.entries.forEach { mode ->
+                        val active = viewMode == mode
+                        Surface(
+                            color = if (active) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { viewMode = mode }
+                                .testTag("view_mode_${mode.name.lowercase()}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(vertical = 12.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = if (mode == LedgerViewMode.TABLE) Icons.Filled.TableChart else Icons.AutoMirrored.Filled.ViewList,
+                                    contentDescription = mode.label,
+                                    tint = if (active) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = mode.label,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (active) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Summary Strip (Miditra / Mivoaka / Vaomiera)
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -239,6 +401,15 @@ fun LedgerScreen(
             is UiState.Success -> {
                 if (filteredList.isEmpty()) {
                     item { EmptyTransactionsPlaceholder() }
+                } else if (viewMode == LedgerViewMode.TABLE) {
+                    item {
+                        TransactionsTableView(
+                            items = filteredList,
+                            totalVolume = totalVolume,
+                            totalCommission = totalComm,
+                            onRowClick = onTransactionClick,
+                        )
+                    }
                 } else {
                     items(filteredList, key = { it.id }) { tx ->
                         TransactionRowCard(
@@ -246,8 +417,208 @@ fun LedgerScreen(
                             onClick = { onTransactionClick(tx) }
                         )
                     }
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "TOTALY (${filteredList.size})",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                Text(
+                                    text = formatAriary(totalVolume),
+                                    style = MonoAmountSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun TransactionsTableView(
+    items: List<CashTransaction>,
+    totalVolume: Long,
+    totalCommission: Long,
+    onRowClick: (CashTransaction) -> Unit,
+) {
+    val hScroll = rememberScrollState()
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column {
+            Column(modifier = Modifier.horizontalScroll(hScroll)) {
+                // Header Row (clean Malagasy names, zero spreadsheet column letters)
+                Row(
+                    modifier = Modifier
+                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TableHeaderCell("Mpandraharaha", 102)
+                    TableHeaderCell("Karazany", 118)
+                    TableHeaderCell("ID (Ref)", 148)
+                    TableHeaderCell("Mpanjifa", 140)
+                    TableHeaderCell("Daty", 96)
+                    TableHeaderCell("Vola", 106)
+                    TableHeaderCell("Sarany", 84)
+                    TableHeaderCell("Vaomiera", 88)
+                    TableHeaderCell("Ambimbola", 110)
+                }
+
+                items.forEachIndexed { idx, tx ->
+                    val (_, bg, textCol) = operatorStyle(tx.parsedOperator)
+                    val rowBg = if (idx % 2 == 0) {
+                        MaterialTheme.colorScheme.surface
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+                    }
+                    val typeColor = when (tx.parsedType) {
+                        TxType.DEPOT -> PositiveGreen
+                        TxType.RETRAIT -> Color(0xFFD97706)
+                        TxType.CREDIT -> Color(0xFF0284C7)
+                        TxType.JIRAMA -> Color(0xFF7C3AED)
+                        TxType.TRANSFERT -> if (tx.isIncomingTransfer()) Color(0xFF0F766E) else NegativeRed
+                    }
+                    val needsFrais = tx.needsFraisReview()
+
+                    Row(
+                        modifier = Modifier
+                            .background(rowBg)
+                            .clickable { onRowClick(tx) }
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(modifier = Modifier.width(102.dp)) {
+                            Surface(shape = RoundedCornerShape(50.dp), color = bg) {
+                                Text(
+                                    text = tx.parsedOperator.label,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = textCol,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                        Box(modifier = Modifier.width(118.dp)) {
+                            Surface(
+                                shape = RoundedCornerShape(50.dp),
+                                color = typeColor.copy(alpha = 0.14f)
+                            ) {
+                                Text(
+                                    text = tx.displayCategoryLabel(),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = typeColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                        TableBodyCell(tx.smsRef.orEmpty().ifBlank { "—" }, 148)
+                        TableBodyCell(tx.customerRef.ifBlank { "Mpanjifa" }, 140)
+                        TableBodyCell(
+                            listOfNotNull(tx.dateKey.takeLast(5), tx.smsTime?.takeIf(String::isNotBlank)).joinToString(" "),
+                            96
+                        )
+                        TableBodyCell(formatAriary(tx.amount), 106, bold = true)
+                        Box(modifier = Modifier.width(84.dp)) {
+                            if (needsFrais) {
+                                Text(
+                                    text = "Ahitsy",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = Color(0xFFB45309)
+                                )
+                            } else {
+                                Text(
+                                    text = formatAriary(tx.frais ?: 0L),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                        TableBodyCell(formatAriary(tx.commission), 88)
+                        TableBodyCell(tx.balanceAfter?.let { formatAriary(it) } ?: "—", 110)
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.12f))
+                }
+            }
+
+            // Footer TOTALY row
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "TOTALY (${items.size})",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = formatAriary(totalVolume),
+                        style = MonoAmountSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "+${formatAriary(totalCommission)}",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = PositiveGreen
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TableHeaderCell(label: String, widthDp: Int) {
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+        color = MaterialTheme.colorScheme.onPrimaryContainer,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier
+            .width(widthDp.dp)
+            .padding(end = 8.dp)
+    )
+}
+
+@Composable
+private fun TableBodyCell(text: String, widthDp: Int, bold: Boolean = false) {
+    Text(
+        text = text,
+        style = if (bold) {
+            MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold)
+        } else {
+            MaterialTheme.typography.bodySmall
+        },
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier
+            .width(widthDp.dp)
+            .padding(end = 8.dp)
+    )
 }

@@ -21,6 +21,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.CashPointRepository
 import com.example.data.DeviceIdStore
+import com.example.data.OfflineCacheStore
 import com.example.data.attemptAutoSignIn
 import com.example.ui.AuthenticatedCashPointApp
 import com.example.ui.screens.GoogleSignInScreen
@@ -30,6 +31,8 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreSettings
+import com.google.firebase.firestore.PersistentCacheSettings
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -89,10 +92,23 @@ private fun AppRootContent() {
                         }
                         val databaseId = app.getString(R.string.firestore_database_id)
                         val db = FirebaseFirestore.getInstance(databaseId)
+                        runCatching {
+                            val settings = FirebaseFirestoreSettings.Builder()
+                                .setLocalCacheSettings(
+                                    PersistentCacheSettings.newBuilder()
+                                        .setSizeBytes(FirebaseFirestoreSettings.CACHE_SIZE_UNLIMITED)
+                                        .build()
+                                )
+                                .build()
+                            db.firestoreSettings = settings
+                        }
                         val repository = CashPointRepository(db)
                         val deviceStore = DeviceIdStore(app)
+                        val offlineCache = OfflineCacheStore(app)
                         CashPointViewModel(
                             repository = repository,
+                            offlineCache = offlineCache,
+                            appContext = app,
                             currentUserId = uid,
                             currentDeviceId = deviceStore.deviceId,
                             currentDeviceName = deviceStore.deviceName,

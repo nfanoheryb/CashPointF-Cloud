@@ -1,5 +1,6 @@
 package com.example.ui.viewmodel
 
+import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -8,6 +9,7 @@ import com.example.data.CashPointRepository
 import com.example.data.CashTransaction
 import com.example.data.DailyClosing
 import com.example.data.DeviceSession
+import com.example.data.OfflineCacheStore
 import com.example.data.PasswordHasher
 import com.example.data.TariffConfig
 import com.example.data.TariffTables
@@ -42,11 +44,16 @@ sealed interface AccountGateState {
 
 class CashPointViewModel(
     private val repository: CashPointRepository,
+    private val offlineCache: OfflineCacheStore,
+    appContext: Context,
     val currentUserId: String,
     val currentDeviceId: String,
     val currentDeviceName: String,
     val userGmail: String,
 ) : ViewModel() {
+
+    private val _isOnline = MutableStateFlow(OfflineCacheStore.isNetworkAvailable(appContext))
+    val isOnline: StateFlow<Boolean> = _isOnline.asStateFlow()
 
     private val _gateState = MutableStateFlow<AccountGateState>(AccountGateState.Checking)
     val gateState: StateFlow<AccountGateState> = _gateState.asStateFlow()
@@ -87,6 +94,30 @@ class CashPointViewModel(
     private var dataJobs: MutableList<Job> = mutableListOf()
 
     init {
+        viewModelScope.launch {
+            var previousOnline = _isOnline.value
+            OfflineCacheStore.observeNetworkAvailable(appContext.applicationContext)
+                .collect { online ->
+                    _isOnline.value = online
+                    if (!previousOnline && online && _gateState.value is AccountGateState.Unlocked) {
+                        val syncRes = repository.activateDeviceSession(
+                            deviceId = currentDeviceId,
+                            deviceName = currentDeviceName,
+                            isOnline = true
+                        )
+                        syncRes.onSuccess { revokedNames ->
+                            if (revokedNames.isNotEmpty()) {
+                                _feedbackMessage.value =
+                                    "Nikatona ho azy ny finday taloha (${revokedNames.joinToString()}) — finday 2 ihany no mahazo miditra."
+                            } else {
+                                _feedbackMessage.value =
+                                    "Niverina ny data — tafiditra ao amin'ny cloud ny angona rehetra!"
+                            }
+                        }
+                    }
+                    previousOnline = online
+                }
+        }
         checkExistingAccount()
     }
 
@@ -106,22 +137,66 @@ class CashPointViewModel(
         viewModelScope.launch {
             _gateState.value = AccountGateState.Checking
             _authError.value = null
-            val result = repository.fetchAccountProfile(currentUserId)
+            val cachedProfile = offlineCache.loadAccount(currentUserId)
+            val alreadyUnlocked = offlineCache.isUnlockedOnDevice(currentUserId, currentDeviceId)
+
+            // Instant offline startup using locally cached profile & session flag
+            if (!_isOnline.value && cachedProfile != null) {
+                _account.value = cachedProfile
+                if (alreadyUnlocked) {
+                    _gateState.value = AccountGateState.Unlocked
+                    startLiveObservers()
+                } else {
+                    _gateState.value = AccountGateState.UnlockRequired(cachedProfile)
+                }
+                return@launch
+            }
+
+            val result = repository.fetchAccountProfile(currentUserId, isOnline = _isOnline.value)
             result.fold(
                 onSuccess = { profile ->
-                    if (profile == null) {
-                        _gateState.value = AccountGateState.SetupRequired(
-                            suggestedAccountId = PasswordHasher.generateAccountId()
-                        )
-                    } else {
-                        _account.value = profile
-                        _gateState.value = AccountGateState.UnlockRequired(profile)
+                    when {
+                        profile != null -> {
+                            offlineCache.saveAccount(currentUserId, profile)
+                            _account.value = profile
+                            if (!_isOnline.value && alreadyUnlocked) {
+                                _gateState.value = AccountGateState.Unlocked
+                                startLiveObservers()
+                            } else {
+                                _gateState.value = AccountGateState.UnlockRequired(profile)
+                            }
+                        }
+                        cachedProfile != null -> {
+                            // Never falsely push an existing offline user back into Setup
+                            _account.value = cachedProfile
+                            if (alreadyUnlocked) {
+                                _gateState.value = AccountGateState.Unlocked
+                                startLiveObservers()
+                            } else {
+                                _gateState.value = AccountGateState.UnlockRequired(cachedProfile)
+                            }
+                        }
+                        else -> {
+                            _gateState.value = AccountGateState.SetupRequired(
+                                suggestedAccountId = PasswordHasher.generateAccountId()
+                            )
+                        }
                     }
                 },
                 onFailure = { error ->
-                    _gateState.value = AccountGateState.Error(
-                        error.localizedMessage ?: "Tsy afaka naka ny kaonty tao amin'ny cloud."
-                    )
+                    if (cachedProfile != null) {
+                        _account.value = cachedProfile
+                        if (alreadyUnlocked) {
+                            _gateState.value = AccountGateState.Unlocked
+                            startLiveObservers()
+                        } else {
+                            _gateState.value = AccountGateState.UnlockRequired(cachedProfile)
+                        }
+                    } else {
+                        _gateState.value = AccountGateState.Error(
+                            error.localizedMessage ?: "Tsy afaka naka ny kaonty tao amin'ny cloud."
+                        )
+                    }
                 }
             )
         }
@@ -213,11 +288,20 @@ class CashPointViewModel(
     }
 
     private suspend fun activateDeviceAndEnterApp() {
-        val sessionResult = repository.activateDeviceSession(currentDeviceId, currentDeviceName)
+        val online = _isOnline.value
+        val sessionResult = repository.activateDeviceSession(
+            deviceId = currentDeviceId,
+            deviceName = currentDeviceName,
+            isOnline = online,
+        )
         _isBusy.value = false
         sessionResult.fold(
             onSuccess = { revokedNames ->
-                if (revokedNames.isNotEmpty()) {
+                _account.value?.let { offlineCache.saveAccount(currentUserId, it) }
+                offlineCache.setUnlockedOnDevice(currentUserId, currentDeviceId, true)
+                if (!online) {
+                    _feedbackMessage.value = "Misokatra offline — halefa ao amin'ny cloud rehefa misy data."
+                } else if (revokedNames.isNotEmpty()) {
                     _feedbackMessage.value =
                         "Nikatona ho azy ny finday taloha (${revokedNames.joinToString()}) — finday 2 ihany no mahazo miditra."
                 }
@@ -257,7 +341,10 @@ class CashPointViewModel(
                     Log.w("CashPointVM", "Profile observer error", unwrapFirestoreError(error))
                 }
                 .collect { profile ->
-                    if (profile != null) _account.value = profile
+                    if (profile != null) {
+                        offlineCache.saveAccount(currentUserId, profile)
+                        _account.value = profile
+                    }
                 }
         }
 
@@ -312,8 +399,13 @@ class CashPointViewModel(
 
     suspend fun releaseCurrentDeviceForSignOut() {
         stopLiveObservers()
+        offlineCache.clearUserSession(currentUserId, currentDeviceId)
         if (_gateState.value is AccountGateState.Unlocked) {
-            repository.deactivateDevice(currentDeviceId, currentDeviceName)
+            repository.deactivateDevice(
+                deviceId = currentDeviceId,
+                revokedByName = currentDeviceName,
+                isOnline = _isOnline.value,
+            )
         }
     }
 
@@ -325,8 +417,11 @@ class CashPointViewModel(
         customerRef: String,
         amount: Long,
         commission: Long,
+        frais: Long = 0L,
         note: String?,
         smsRef: String?,
+        smsTime: String? = null,
+        balanceAfter: Long? = null,
         onDone: () -> Unit,
     ) {
         val accId = _account.value?.accountId ?: "CPF-CLOUD"
@@ -344,12 +439,20 @@ class CashPointViewModel(
                 commission = commission,
                 note = note,
                 smsRef = smsRef,
+                smsTime = smsTime,
+                balanceAfter = balanceAfter,
+                frais = frais,
                 tariffConfig = _tariffConfig.value,
+                isOnline = _isOnline.value,
             )
             _isBusy.value = false
             res.fold(
-                onSuccess = {
-                    _feedbackMessage.value = if (txId == null) "Voatahiry tao amin'ny cloud!" else "Voaova soa aman-tsara!"
+                onSuccess = { queuedOffline ->
+                    _feedbackMessage.value = when {
+                        queuedOffline -> "Voatahiry offline — halefa cloud rehefa misy data!"
+                        txId == null -> "Voatahiry tao amin'ny cloud!"
+                        else -> "Voaova soa aman-tsara!"
+                    }
                     onDone()
                 },
                 onFailure = { error ->
@@ -357,6 +460,59 @@ class CashPointViewModel(
                 }
             )
         }
+    }
+
+    fun restoreBackupJson(rawJson: String) {
+        val existingList = (_transactions.value as? UiState.Success)?.data ?: emptyList()
+        val existingRefs = existingList
+            .mapNotNull { it.smsRef?.trim()?.uppercase()?.takeIf(String::isNotEmpty) }
+            .toSet()
+
+        val parsed = com.example.data.ExportUtils.parseBackupJson(rawJson)
+        parsed.fold(
+            onSuccess = { backup ->
+                val toImport = backup.transactions.filter { item ->
+                    val ref = item.smsRef.trim().uppercase()
+                    ref.isEmpty() || ref !in existingRefs
+                }
+                viewModelScope.launch {
+                    _isBusy.value = true
+                    var msg = ""
+                    val online = _isOnline.value
+                    if (backup.tariffs != null) {
+                        repository.saveTariffs(backup.tariffs, isOnline = online).onSuccess {
+                            _tariffConfig.value = backup.tariffs
+                        }
+                    }
+                    if (toImport.isNotEmpty()) {
+                        val accId = _account.value?.accountId ?: "CPF-CLOUD"
+                        repository.importParsedSmsTransactions(
+                            items = toImport,
+                            accountId = accId,
+                            deviceId = currentDeviceId,
+                            tariffConfig = backup.tariffs ?: _tariffConfig.value,
+                            isOnline = online,
+                        ).fold(
+                            onSuccess = { (count, queuedOffline) ->
+                                msg = if (queuedOffline) {
+                                    "Tahiry JSON voatahiry offline ($count) — halefa cloud rehefa misy data!"
+                                } else {
+                                    "Tahiry JSON tafiditra: fifanakalozana $count!"
+                                }
+                            },
+                            onFailure = { err -> msg = err.localizedMessage ?: "Tsy tafiditra ny tahiry." }
+                        )
+                    } else {
+                        msg = "Efa voatahiry daholo ireo tao anatin'ny JSON."
+                    }
+                    _isBusy.value = false
+                    _feedbackMessage.value = msg
+                }
+            },
+            onFailure = {
+                _feedbackMessage.value = "Tsy mety ny endrik'ilay rakitra JSON."
+            }
+        )
     }
 
     fun importSmsTransactions(
@@ -372,11 +528,16 @@ class CashPointViewModel(
                 accountId = accId,
                 deviceId = currentDeviceId,
                 tariffConfig = _tariffConfig.value,
+                isOnline = _isOnline.value,
             )
             _isBusy.value = false
             res.fold(
-                onSuccess = { count ->
-                    _feedbackMessage.value = "SMS $count voatahiry ao amin'ny cloud!"
+                onSuccess = { (count, queuedOffline) ->
+                    _feedbackMessage.value = if (queuedOffline) {
+                        "SMS $count voatahiry offline — halefa cloud rehefa misy data!"
+                    } else {
+                        "SMS $count voatahiry ao amin'ny cloud!"
+                    }
                     onDone(count)
                 },
                 onFailure = { error ->
@@ -389,12 +550,16 @@ class CashPointViewModel(
     fun saveTariffConfig(config: TariffConfig, onDone: () -> Unit = {}) {
         viewModelScope.launch {
             _isBusy.value = true
-            val res = repository.saveTariffs(config)
+            val res = repository.saveTariffs(config, isOnline = _isOnline.value)
             _isBusy.value = false
             res.fold(
-                onSuccess = {
+                onSuccess = { queuedOffline ->
                     _tariffConfig.value = config
-                    _feedbackMessage.value = "Voatahiry tao amin'ny cloud ny tarifa vaovao!"
+                    _feedbackMessage.value = if (queuedOffline) {
+                        "Voatahiry offline ny tarifa vaovao — halefa cloud rehefa misy data!"
+                    } else {
+                        "Voatahiry tao amin'ny cloud ny tarifa vaovao!"
+                    }
                     onDone()
                 },
                 onFailure = { error ->
@@ -411,11 +576,15 @@ class CashPointViewModel(
     fun deleteTransaction(txId: String, onDone: () -> Unit) {
         viewModelScope.launch {
             _isBusy.value = true
-            val res = repository.deleteTransaction(txId)
+            val res = repository.deleteTransaction(txId, isOnline = _isOnline.value)
             _isBusy.value = false
             res.fold(
-                onSuccess = {
-                    _feedbackMessage.value = "Voafafa tao amin'ny cloud."
+                onSuccess = { queuedOffline ->
+                    _feedbackMessage.value = if (queuedOffline) {
+                        "Voafafa offline — halefa cloud rehefa misy data."
+                    } else {
+                        "Voafafa tao amin'ny cloud."
+                    }
                     onDone()
                 },
                 onFailure = { error ->
@@ -446,10 +615,17 @@ class CashPointViewModel(
                 totalCommission = totalCommission,
                 variance = variance,
                 note = note,
+                isOnline = _isOnline.value,
             )
             _isBusy.value = false
             res.fold(
-                onSuccess = { _feedbackMessage.value = "Voatahiry ny famaranana ($dateKey)!" },
+                onSuccess = { queuedOffline ->
+                    _feedbackMessage.value = if (queuedOffline) {
+                        "Voatahiry offline ny famaranana ($dateKey) — halefa cloud rehefa misy data!"
+                    } else {
+                        "Voatahiry ny famaranana ($dateKey)!"
+                    }
+                },
                 onFailure = { error ->
                     _feedbackMessage.value = error.localizedMessage ?: "Tsy voatahiry ny famaranana."
                 }
@@ -468,12 +644,32 @@ class CashPointViewModel(
         viewModelScope.launch {
             _isBusy.value = true
             val res = repository.updateShopAndOpenings(
-                shopName, openingCash, openingMvola, openingAirtel, openingOrange
+                shopName = shopName,
+                openingCash = openingCash,
+                openingMvola = openingMvola,
+                openingAirtel = openingAirtel,
+                openingOrange = openingOrange,
+                isOnline = _isOnline.value,
             )
             _isBusy.value = false
             res.fold(
-                onSuccess = {
-                    _feedbackMessage.value = "Voaova ny fikirana!"
+                onSuccess = { queuedOffline ->
+                    _account.value?.let { current ->
+                        val updated = current.copy(
+                            shopName = shopName.trim().take(80),
+                            openingCash = openingCash.coerceIn(0L, 10_000_000_000L),
+                            openingMvola = openingMvola.coerceIn(0L, 10_000_000_000L),
+                            openingAirtel = openingAirtel.coerceIn(0L, 10_000_000_000L),
+                            openingOrange = openingOrange.coerceIn(0L, 10_000_000_000L),
+                        )
+                        _account.value = updated
+                        offlineCache.saveAccount(currentUserId, updated)
+                    }
+                    _feedbackMessage.value = if (queuedOffline) {
+                        "Voaova offline — halefa cloud rehefa misy data!"
+                    } else {
+                        "Voaova ny fikirana!"
+                    }
                     onDone()
                 },
                 onFailure = { error ->
@@ -504,12 +700,16 @@ class CashPointViewModel(
                 return@launch
             }
             val res = withContext(Dispatchers.Default) {
-                repository.updateLinkedPassword(newPassword)
+                repository.updateLinkedPassword(newPassword, isOnline = _isOnline.value)
             }
             _isBusy.value = false
             res.fold(
-                onSuccess = {
-                    _feedbackMessage.value = "Voaova soa aman-tsara ny tenimiafina!"
+                onSuccess = { queuedOffline ->
+                    _feedbackMessage.value = if (queuedOffline) {
+                        "Voaova offline ny tenimiafina — halefa cloud rehefa misy data!"
+                    } else {
+                        "Voaova soa aman-tsara ny tenimiafina!"
+                    }
                     onDone()
                 },
                 onFailure = { error ->
@@ -522,9 +722,19 @@ class CashPointViewModel(
     fun disconnectOtherDevice(deviceId: String) {
         if (deviceId == currentDeviceId) return
         viewModelScope.launch {
-            val res = repository.deactivateDevice(deviceId, currentDeviceName)
+            val res = repository.deactivateDevice(
+                deviceId = deviceId,
+                revokedByName = currentDeviceName,
+                isOnline = _isOnline.value,
+            )
             res.fold(
-                onSuccess = { _feedbackMessage.value = "Nosarahina ny finday faharoa." },
+                onSuccess = { queuedOffline ->
+                    _feedbackMessage.value = if (queuedOffline) {
+                        "Nofafana offline ilay finday faharoa — halefa cloud rehefa misy data."
+                    } else {
+                        "Nosarahina ny finday faharoa."
+                    }
+                },
                 onFailure = { error ->
                     _feedbackMessage.value = error.localizedMessage ?: "Tsy tafasaraka ilay finday."
                 }

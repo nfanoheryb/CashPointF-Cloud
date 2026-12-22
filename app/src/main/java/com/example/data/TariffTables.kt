@@ -112,7 +112,7 @@ object TariffTables {
                 commissionOrBonus
             }
         }
-        operator == CashOperator.MVOLA && txType == TxType.DEPOT -> {
+        txType == TxType.DEPOT -> {
             val tier = findSendWithdrawTier(amount, tariffConfig.sendWithdrawTiers)
             if (tier != null) {
                 tier.sendAndWithdrawFee - tier.withdrawFee - frais + commissionOrBonus

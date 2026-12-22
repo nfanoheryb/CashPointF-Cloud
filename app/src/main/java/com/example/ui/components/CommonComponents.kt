@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.PhonelinkLock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +35,9 @@ import androidx.compose.ui.unit.dp
 import com.example.data.CashOperator
 import com.example.data.CashTransaction
 import com.example.data.TxType
+import com.example.data.displayCategoryLabel
+import com.example.data.isIncomingTransfer
+import com.example.data.needsFraisReview
 import com.example.ui.theme.AirtelBg
 import com.example.ui.theme.AirtelRed
 import com.example.ui.theme.AirtelText
@@ -116,13 +120,31 @@ fun OperatorBadge(operator: CashOperator, modifier: Modifier = Modifier) {
 @Composable
 fun CloudDeviceStatusPill(
     activeDeviceCount: Int,
+    isOnline: Boolean = true,
     modifier: Modifier = Modifier
 ) {
+    val bgColor = if (isOnline) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+    } else {
+        Color(0xFFFEF3C7)
+    }
+    val borderColor = if (isOnline) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
+    } else {
+        Color(0xFFD97706).copy(alpha = 0.5f)
+    }
+    val fgColor = if (isOnline) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        Color(0xFF92400E)
+    }
+    val iconColor = if (isOnline) MaterialTheme.colorScheme.primary else Color(0xFFB45309)
+
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(50.dp),
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.2f))
+        color = bgColor,
+        border = BorderStroke(1.dp, borderColor)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -130,30 +152,30 @@ fun CloudDeviceStatusPill(
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Icon(
-                imageVector = Icons.Outlined.CloudDone,
-                contentDescription = "Cloud sync",
-                tint = MaterialTheme.colorScheme.primary,
+                imageVector = if (isOnline) Icons.Outlined.CloudDone else Icons.Outlined.CloudOff,
+                contentDescription = if (isOnline) "Cloud sync" else "Offline mode",
+                tint = iconColor,
                 modifier = Modifier.size(14.dp)
             )
             Text(
-                text = "Cloud",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onPrimaryContainer
+                text = if (isOnline) "Cloud" else "Offline",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = fgColor
             )
             Text(
                 text = "·",
-                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.5f)
+                color = fgColor.copy(alpha = 0.5f)
             )
             Icon(
                 imageVector = Icons.Outlined.PhonelinkLock,
                 contentDescription = "Finday mifandray",
-                tint = MaterialTheme.colorScheme.primary,
+                tint = iconColor,
                 modifier = Modifier.size(13.dp)
             )
             Text(
                 text = "${activeDeviceCount.coerceIn(0, 2)}/2",
                 style = MonoIdStyle,
-                color = MaterialTheme.colorScheme.onPrimaryContainer
+                color = fgColor
             )
         }
     }
@@ -171,9 +193,9 @@ fun TransactionRowCard(
 ) {
     val op = transaction.parsedOperator
     val type = transaction.parsedType
-    val isIncomingTransfer = type == TxType.TRANSFERT &&
-        transaction.note?.contains("azo", ignoreCase = true) == true
+    val isIncomingTransfer = transaction.isIncomingTransfer()
     val isCashIn = if (isIncomingTransfer) false else type.cashMultiplier > 0L
+    val needsFrais = transaction.needsFraisReview()
 
     Surface(
         modifier = modifier
@@ -182,7 +204,11 @@ fun TransactionRowCard(
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f))
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (needsFrais) Color(0xFFD97706).copy(alpha = 0.65f)
+            else MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
+        )
     ) {
         Row(
             modifier = Modifier
@@ -200,7 +226,7 @@ fun TransactionRowCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "${type.label} · ${op.label}",
+                        text = "${transaction.displayCategoryLabel()} · ${op.label}",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -222,6 +248,7 @@ fun TransactionRowCard(
                 val meta = listOfNotNull(
                     transaction.smsRef?.takeIf { it.isNotBlank() }?.let { "Ref: $it" },
                     transaction.balanceAfter?.let { "Ambimbola: ${formatAriary(it)}" },
+                    transaction.frais?.takeIf { it > 0L }?.let { "Sarany: ${formatAriary(it)}" },
                     transaction.note?.takeIf { it.isNotBlank() }
                 ).joinToString(" · ")
                 if (meta.isNotEmpty()) {
@@ -232,6 +259,20 @@ fun TransactionRowCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+                if (needsFrais) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color(0xFFFEF3C7),
+                        modifier = Modifier.padding(top = 4.dp)
+                    ) {
+                        Text(
+                            text = "Ahitsy sarany",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = Color(0xFFB45309),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
                 }
             }
 

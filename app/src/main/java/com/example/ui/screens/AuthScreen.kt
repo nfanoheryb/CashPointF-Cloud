@@ -126,14 +126,14 @@ fun GoogleSignInScreen(
                 .padding(horizontal = 24.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(modifier = Modifier.height(84.dp))
+            Spacer(modifier = Modifier.height(104.dp))
 
             Surface(
                 shape = RoundedCornerShape(24.dp),
                 shadowElevation = 12.dp,
                 color = EmeraldDeep,
                 border = BorderStroke(1.5.dp, AmberLight.copy(alpha = 0.45f)),
-                modifier = Modifier.size(88.dp)
+                modifier = Modifier.size(92.dp)
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.ic_cashpoint_fg),
@@ -143,7 +143,7 @@ fun GoogleSignInScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
             Text(
                 text = "CashPointF Cloud",
@@ -151,62 +151,22 @@ fun GoogleSignInScreen(
                 color = Color.White,
                 textAlign = TextAlign.Center
             )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "Fitantanana MVola · Orange · Airtel · Cash\nmifamatotra ID & voatahiry ao amin'ny cloud",
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.8f),
-                textAlign = TextAlign.Center
-            )
 
-            Spacer(modifier = Modifier.height(26.dp))
+            Spacer(modifier = Modifier.height(36.dp))
 
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 460.dp),
-                shape = RoundedCornerShape(26.dp),
+                    .widthIn(max = 420.dp),
+                shape = RoundedCornerShape(24.dp),
                 color = MaterialTheme.colorScheme.surface,
                 shadowElevation = 8.dp
             ) {
                 Column(
-                    modifier = Modifier.padding(24.dp),
+                    modifier = Modifier.padding(22.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Text(
-                        text = "Midira amin'ny kaontinao",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "Mifandray amin'ny Gmail ary mamatotra ID + tenimiafina manokana. Finday 2 ihany no mahazo mampiasa azy.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        AuthFeatureChip(
-                            icon = Icons.Filled.CloudDone,
-                            label = "Cloud Sync",
-                            modifier = Modifier.weight(1f)
-                        )
-                        AuthFeatureChip(
-                            icon = Icons.Filled.Badge,
-                            label = "ID + Pass",
-                            modifier = Modifier.weight(1f)
-                        )
-                        AuthFeatureChip(
-                            icon = Icons.Filled.PhonelinkLock,
-                            label = "Finday 2",
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
                     AnimatedVisibility(visible = errorMessage != null) {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
@@ -271,18 +231,11 @@ fun GoogleSignInScreen(
                             )
                             Spacer(Modifier.width(10.dp))
                             Text(
-                                "Miditra amin'ny Gmail (Google)",
+                                "Miditra amin'ny Gmail",
                                 style = MaterialTheme.typography.titleMedium
                             )
                         }
                     }
-
-                    Text(
-                        text = "Ny angona rehetra dia tsy hita afa-tsy amin'ny kaontinao voaaro.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
                 }
             }
 
@@ -607,25 +560,11 @@ fun UnlockAccountScreen(
                     textAlign = TextAlign.Center
                 )
                 Text(
-                    text = "${account.gmail}\nFinday: $deviceName",
+                    text = account.gmail,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
                 )
-
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "Finday 2 ihany no mahazo miditra indray mandeha. Raha ity no finday fahatelo dia hikatona ho azy ilay voalohany.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(12.dp),
-                        textAlign = TextAlign.Center
-                    )
-                }
 
                 OutlinedTextField(
                     value = enteredId,

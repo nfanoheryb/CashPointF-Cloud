@@ -29,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -39,19 +40,26 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.CashOperator
 import com.example.data.CashTransaction
+import com.example.data.TariffConfig
+import com.example.data.TariffTables
 import com.example.data.TxType
+import com.example.data.isIncomingTransfer
 import com.example.data.todayDateKey
+import com.example.ui.components.formatAriary
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TransactionEditorSheet(
     editingTx: CashTransaction?,
     initialType: TxType,
+    tariffConfig: TariffConfig,
     isBusy: Boolean,
     onDismiss: () -> Unit,
     onSave: (
@@ -62,8 +70,11 @@ fun TransactionEditorSheet(
         customerRef: String,
         amount: Long,
         commission: Long,
+        frais: Long,
         note: String?,
         smsRef: String?,
+        smsTime: String?,
+        balanceAfter: Long?,
     ) -> Unit,
     onDelete: (String) -> Unit,
 ) {
@@ -71,13 +82,35 @@ fun TransactionEditorSheet(
 
     var selectedOp by remember(editingTx) { mutableStateOf(editingTx?.parsedOperator ?: CashOperator.MVOLA) }
     var selectedType by remember(editingTx, initialType) { mutableStateOf(editingTx?.parsedType ?: initialType) }
+    var isTransferIn by remember(editingTx) { mutableStateOf(editingTx?.isIncomingTransfer() == true) }
     var dateKey by remember(editingTx) { mutableStateOf(editingTx?.dateKey ?: todayDateKey()) }
     var customerRef by remember(editingTx) { mutableStateOf(editingTx?.customerRef ?: "") }
     var amountText by remember(editingTx) { mutableStateOf(editingTx?.amount?.takeIf { it > 0L }?.toString() ?: "") }
     var commissionText by remember(editingTx) { mutableStateOf(editingTx?.commission?.toString() ?: "") }
+    var fraisText by remember(editingTx) { mutableStateOf((editingTx?.frais ?: 0L).toString()) }
     var smsRef by remember(editingTx) { mutableStateOf(editingTx?.smsRef ?: "") }
     var note by remember(editingTx) { mutableStateOf(editingTx?.note ?: "") }
     var validationError by remember { mutableStateOf<String?>(null) }
+
+    val parsedAmount = amountText.toLongOrNull() ?: 0L
+    val parsedComm = commissionText.toLongOrNull() ?: 0L
+    val parsedFrais = fraisText.toLongOrNull() ?: 0L
+    val showFraisHint = parsedFrais == 0L && (
+        ((selectedOp == CashOperator.ORANGE || selectedOp == CashOperator.AIRTEL) && selectedType == TxType.DEPOT) ||
+            selectedType == TxType.TRANSFERT
+        )
+    val computedProfit = remember(selectedOp, selectedType, parsedAmount, parsedComm, parsedFrais, tariffConfig) {
+        if (parsedAmount > 0L) {
+            TariffTables.computeInternalProfit(
+                operator = selectedOp,
+                txType = selectedType,
+                amount = parsedAmount,
+                commissionOrBonus = parsedComm,
+                frais = parsedFrais,
+                tariffConfig = tariffConfig,
+            )
+        } else 0L
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -118,7 +151,7 @@ fun TransactionEditorSheet(
             }
 
             // Operator Selector
-            Text("Tambajotra", style = MaterialTheme.typography.labelLarge)
+            Text("Mpandraharaha", style = MaterialTheme.typography.labelLarge)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -140,10 +173,44 @@ fun TransactionEditorSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(TxType.entries) { type ->
+                    val label = when (type) {
+                        TxType.CREDIT -> "Fahana"
+                        TxType.JIRAMA -> "Faktiora"
+                        TxType.TRANSFERT -> "Afindra"
+                        else -> type.label
+                    }
                     FilterChip(
                         selected = selectedType == type,
                         onClick = { selectedType = type },
-                        label = { Text(type.label, maxLines = 1) },
+                        label = { Text(label, maxLines = 1) },
+                    )
+                }
+            }
+
+            // Transfert direction selector
+            if (selectedType == TxType.TRANSFERT) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = isTransferIn,
+                        onClick = {
+                            isTransferIn = true
+                            if (note.isBlank() || note.contains("Mivoaka", ignoreCase = true) || note.contains("nalefa", ignoreCase = true)) {
+                                note = "Afindra Miditra (azo)"
+                            }
+                        },
+                        label = { Text("Afindra Miditra (azo)") },
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilterChip(
+                        selected = !isTransferIn,
+                        onClick = {
+                            isTransferIn = false
+                            if (note.isBlank() || note.contains("azo", ignoreCase = true) || note.contains("Miditra", ignoreCase = true)) {
+                                note = "Afindra Mivoaka"
+                            }
+                        },
+                        label = { Text("Afindra Mivoaka") },
+                        modifier = Modifier.weight(1f)
                     )
                 }
             }
@@ -159,7 +226,7 @@ fun TransactionEditorSheet(
                     .testTag("tx_customer_input")
             )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = amountText,
                     onValueChange = { amountText = it.filter(Char::isDigit).take(9) },
@@ -167,7 +234,7 @@ fun TransactionEditorSheet(
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier
-                        .weight(1.3f)
+                        .weight(1.2f)
                         .testTag("tx_amount_input")
                 )
                 OutlinedTextField(
@@ -177,21 +244,68 @@ fun TransactionEditorSheet(
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(0.95f)
                         .testTag("tx_commission_input")
                 )
+                OutlinedTextField(
+                    value = fraisText,
+                    onValueChange = { fraisText = it.filter(Char::isDigit).take(8) },
+                    label = { Text("Sarany") },
+                    isError = showFraisHint,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier
+                        .weight(0.95f)
+                        .testTag("tx_frais_input")
+                )
+            }
+
+            if (showFraisHint) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0xFFFEF3C7),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Hamarino na ampidiro ny Sarany (Frais) alohan'ny hitahirizana ity fifanakalozana ity.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFFB45309),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+            }
+
+            // Live internal profit preview (clean Malagasy label, zero column letters)
+            if (parsedAmount > 0L && (selectedType == TxType.DEPOT || selectedType == TxType.JIRAMA || selectedType == TxType.TRANSFERT)) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Tombony kajy",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        Text(
+                            text = formatAriary(computedProfit),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
             }
 
             // Quick Ariary Amount Chips
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(5_000L, 10_000L, 20_000L, 50_000L).forEach { preset ->
                     OutlinedButton(
-                        onClick = {
-                            amountText = preset.toString()
-                            if (commissionText.isBlank()) {
-                                commissionText = (preset / 100L).toString()
-                            }
-                        },
+                        onClick = { amountText = preset.toString() },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(10.dp),
                     ) {
@@ -237,6 +351,7 @@ fun TransactionEditorSheet(
                 onClick = {
                     val amount = amountText.toLongOrNull() ?: 0L
                     val commission = commissionText.toLongOrNull() ?: 0L
+                    val frais = fraisText.toLongOrNull() ?: 0L
                     if (amount <= 0L) {
                         validationError = "Ampidiro azafady ny vola mihoatra ny 0 Ar."
                         return@Button
@@ -244,6 +359,13 @@ fun TransactionEditorSheet(
                     if (!dateKey.matches(Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$"))) {
                         validationError = "Ny endriky ny daty dia YYYY-MM-DD."
                         return@Button
+                    }
+                    val finalNote = when {
+                        selectedType == TxType.TRANSFERT && isTransferIn && !note.contains("azo", ignoreCase = true) ->
+                            "Afindra Miditra (azo)"
+                        selectedType == TxType.TRANSFERT && !isTransferIn && note.contains("azo", ignoreCase = true) ->
+                            "Afindra Mivoaka"
+                        else -> note.takeIf { it.isNotBlank() }
                     }
                     validationError = null
                     onSave(
@@ -254,8 +376,11 @@ fun TransactionEditorSheet(
                         customerRef,
                         amount,
                         commission,
-                        note.takeIf { it.isNotBlank() },
+                        frais,
+                        finalNote,
                         smsRef.takeIf { it.isNotBlank() },
+                        editingTx?.smsTime,
+                        editingTx?.balanceAfter,
                     )
                 },
                 enabled = !isBusy,

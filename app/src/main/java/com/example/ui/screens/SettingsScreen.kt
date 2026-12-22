@@ -1,5 +1,11 @@
 package com.example.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -20,13 +26,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PhonelinkOff
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.Store
 import androidx.compose.material.icons.filled.TableChart
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -43,27 +54,42 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.example.data.CashTransaction
 import com.example.data.DeviceSession
+import com.example.data.ExportUtils
+import com.example.data.TariffConfig
 import com.example.data.UiState
 import com.example.data.UserAccount
+import com.example.data.todayDateKey
 import com.example.ui.components.formatDateTime
+import com.example.ui.theme.EmeraldDeep
 import com.example.ui.theme.MonoIdStyle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private const val SUPPORT_PHONE_DISPLAY = "0331602733"
+private const val SUPPORT_PHONE_INTL = "+261331602733"
+private const val SUPPORT_WHATSAPP_URL = "https://wa.me/261331602733"
 
 @Composable
 fun SettingsScreen(
     account: UserAccount?,
     currentDeviceId: String,
     activeDevicesState: UiState<List<DeviceSession>>,
+    transactions: List<CashTransaction>,
+    tariffConfig: TariffConfig,
     isBusy: Boolean,
     onCopyIdNotice: (String) -> Unit,
     onUpdateShopAndOpenings: (
@@ -78,14 +104,57 @@ fun SettingsScreen(
     onDisconnectOtherDevice: (String) -> Unit,
     onOpenSmsImport: () -> Unit,
     onOpenTariffTable: () -> Unit,
+    onRestoreBackupJson: (String) -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val clipboardManager = LocalClipboardManager.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var showEditShopDialog by remember { mutableStateOf(false) }
     var showPasswordDialog by remember { mutableStateOf(false) }
 
     val devicesList = (activeDevicesState as? UiState.Success)?.data ?: emptyList()
+
+    val saveJsonLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val json = ExportUtils.buildBackupJson(account, transactions, tariffConfig)
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(json.toByteArray(Charsets.UTF_8))
+                        } ?: error("Tsy afaka manoratra rakitra.")
+                    }.isSuccess
+                }
+                onCopyIdNotice(
+                    if (ok) "Voatahiry ny tahiry JSON!" else "Tsy voatahiry ny rakitra JSON."
+                )
+            }
+        }
+    }
+
+    val openJsonLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val content = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            input.bufferedReader(Charsets.UTF_8).readText()
+                        }
+                    }.getOrNull()
+                }
+                if (content.isNullOrBlank()) {
+                    onCopyIdNotice("Tsy voavaky ny rakitra JSON.")
+                } else {
+                    onRestoreBackupJson(content)
+                }
+            }
+        }
+    }
 
     LazyColumn(
         modifier = modifier
@@ -96,7 +165,7 @@ fun SettingsScreen(
     ) {
         item {
             Text(
-                text = "Fikirana & Kaonty",
+                text = "Paramètres & Tahiry",
                 style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onBackground
             )
@@ -169,7 +238,8 @@ fun SettingsScreen(
                             onClick = {
                                 val id = account?.accountId.orEmpty()
                                 if (id.isNotEmpty()) {
-                                    clipboardManager.setText(AnnotatedString(id))
+                                    val cb = context.getSystemService(ClipboardManager::class.java)
+                                    cb?.setPrimaryClip(ClipData.newPlainText("CashPointF ID", id))
                                     onCopyIdNotice("Nadika ny ID: $id")
                                 }
                             },
@@ -188,6 +258,7 @@ fun SettingsScreen(
                             onClick = { showEditShopDialog = true },
                             modifier = Modifier
                                 .weight(1f)
+                                .height(48.dp)
                                 .testTag("edit_shop_button")
                         ) {
                             Text("Hanova solde")
@@ -196,6 +267,7 @@ fun SettingsScreen(
                             onClick = { showPasswordDialog = true },
                             modifier = Modifier
                                 .weight(1f)
+                                .height(48.dp)
                                 .testTag("change_password_button")
                         ) {
                             Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -219,24 +291,16 @@ fun SettingsScreen(
                     modifier = Modifier.padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                text = "Finday mifandray (${devicesList.size}/2)",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Finday 2 ihany no mahazo miditra indray mandeha",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
+                    Text(
+                        text = "Finday mifandray (${devicesList.size}/2)",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Finday 2 ihany no mahazo miditra indray mandeha",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
 
                     if (devicesList.isEmpty()) {
                         Text(
@@ -317,7 +381,7 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "Fitaovana CashPoint",
+                        text = "Tabilao sarany & Fitaovana",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -343,6 +407,143 @@ fun SettingsScreen(
                             Icon(Icons.Filled.TableChart, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Hanova Tarifa", maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Tahiry & Famindrana Finday (CSV / JSON Backup & Restore)
+        item {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Tahiry & Famindrana Finday",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Zarao CSV na tehirizo/ampidiro ny rakitra tahiry JSON (tsy mila alalana storage).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                saveJsonLauncher.launch("cashpointf_tahiry_${todayDateKey()}.json")
+                            },
+                            enabled = !isBusy,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("backup_save_json_button")
+                        ) {
+                            Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Tahirizo", maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = { ExportUtils.shareCsv(context, transactions, "CashPointF") },
+                            enabled = transactions.isNotEmpty(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("backup_share_csv_button")
+                        ) {
+                            Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("CSV", maxLines = 1)
+                        }
+                    }
+                    Button(
+                        onClick = { openJsonLauncher.launch(arrayOf("application/json", "text/*")) },
+                        enabled = !isBusy,
+                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldDeep),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("backup_restore_json_button")
+                    ) {
+                        Icon(Icons.Filled.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Hampiditra Tahiry (JSON)")
+                    }
+                }
+            }
+        }
+
+        // Support Contact Card ("Antsoy mpikarakara 0331602733")
+        item {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Antsoy mpikarakara",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "$SUPPORT_PHONE_DISPLAY  ·  WhatsApp: $SUPPORT_PHONE_INTL",
+                        style = MonoIdStyle,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse(SUPPORT_WHATSAPP_URL))
+                                    )
+                                }.onFailure {
+                                    onCopyIdNotice("Tsy hita ny WhatsApp. Laharana: $SUPPORT_PHONE_DISPLAY")
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldDeep),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("support_whatsapp_button")
+                        ) {
+                            Icon(Icons.Filled.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("WhatsApp")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_DIAL, Uri.parse("tel:$SUPPORT_PHONE_INTL"))
+                                    )
+                                }.onFailure {
+                                    onCopyIdNotice("Laharana: $SUPPORT_PHONE_DISPLAY")
+                                }
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("support_call_button")
+                        ) {
+                            Icon(Icons.Filled.Call, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Antsoy")
                         }
                     }
                 }

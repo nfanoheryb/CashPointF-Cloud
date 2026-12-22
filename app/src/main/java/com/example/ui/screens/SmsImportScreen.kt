@@ -26,13 +26,16 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Sms
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -58,9 +61,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -69,6 +74,8 @@ import com.example.data.CashTransaction
 import com.example.data.ParsedSmsTransaction
 import com.example.data.SmsParser
 import com.example.data.SmsReader
+import com.example.data.TariffConfig
+import com.example.data.TariffTables
 import com.example.ui.components.OperatorBadge
 import com.example.ui.components.formatAriary
 import com.example.ui.theme.MonoAmountSmall
@@ -87,7 +94,9 @@ private enum class SmsDaysRange(val label: String, val days: Int?) {
 @Composable
 fun SmsImportScreen(
     existingTransactions: List<CashTransaction>,
+    tariffConfig: TariffConfig,
     isBusy: Boolean,
+    startWithPasteExpanded: Boolean = false,
     onImportSelected: (List<ParsedSmsTransaction>) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -106,14 +115,17 @@ fun SmsImportScreen(
 
     var selectedRange by remember { mutableStateOf(SmsDaysRange.MONTH) }
     var selectedOp by remember { mutableStateOf<CashOperator?>(null) }
+    var onlyNeedsReview by remember { mutableStateOf(false) }
     var scanning by remember { mutableStateOf(false) }
+    var scanProgressText by remember { mutableStateOf("") }
     var scanError by remember { mutableStateOf<String?>(null) }
     var scannedItems by remember { mutableStateOf<List<ParsedSmsTransaction>>(emptyList()) }
     var selectedKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
 
-    var showPasteBox by remember { mutableStateOf(false) }
+    var showPasteBox by remember(startWithPasteExpanded) { mutableStateOf(startWithPasteExpanded) }
     var pasteText by remember { mutableStateOf("") }
     var pasteMessage by remember { mutableStateOf<String?>(null) }
+    var editingItem by remember { mutableStateOf<ParsedSmsTransaction?>(null) }
 
     val existingRefs = remember(existingTransactions) {
         existingTransactions.mapNotNull { it.smsRef?.trim()?.uppercase()?.takeIf(String::isNotEmpty) }.toSet()
@@ -128,11 +140,15 @@ fun SmsImportScreen(
         if (!hasPermission) return
         scope.launch {
             scanning = true
+            scanProgressText = "Mamaky SMS..."
             scanError = null
             val res = SmsReader.readInboxTransactions(
                 context = context,
                 sinceDays = range.days,
-                maxMessages = 600,
+                maxMessages = 2500,
+                onProgress = { _, found ->
+                    scanProgressText = "Mamaky SMS... ($found hita)"
+                }
             )
             scanning = false
             res.fold(
@@ -169,11 +185,17 @@ fun SmsImportScreen(
         }
     }
 
-    val visibleItems = remember(scannedItems, selectedOp) {
-        scannedItems.filter { selectedOp == null || it.operator == selectedOp }
+    val visibleItems = remember(scannedItems, selectedOp, onlyNeedsReview) {
+        scannedItems.filter {
+            (selectedOp == null || it.operator == selectedOp) &&
+                (!onlyNeedsReview || it.needsFraisReview)
+        }
     }
     val newSelectedItems = remember(visibleItems, selectedKeys, existingRefs) {
         visibleItems.filter { it.uniqueKey in selectedKeys && !isAlreadySaved(it) }
+    }
+    val reviewCount = remember(scannedItems, existingRefs) {
+        scannedItems.count { it.needsFraisReview && !isAlreadySaved(it) }
     }
 
     Scaffold(
@@ -218,10 +240,13 @@ fun SmsImportScreen(
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
+                            val pendingSel = newSelectedItems.count { it.needsFraisReview }
                             Text(
-                                text = "Tehirizo ao amin'ny cloud",
+                                text = if (pendingSel > 0) "$pendingSel mila ahitsy sarany (tsindrio ny penina)"
+                                else "Tehirizo ao amin'ny cloud",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (pendingSel > 0) Color(0xFFB45309)
+                                else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         Button(
@@ -294,7 +319,7 @@ fun SmsImportScreen(
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = "Hamaky MVola, Orange, Airtel, Fahana & JIRAMA ho azy",
+                                        text = "Hamaky MVola, Orange, Airtel, Fahana & Faktiora ho azy",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -329,7 +354,7 @@ fun SmsImportScreen(
                 }
             }
 
-            // Paste SMS manual parser card (works even without SMS permission!)
+            // Paste SMS manual parser card
             item {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
@@ -358,7 +383,7 @@ fun SmsImportScreen(
                                     tint = MaterialTheme.colorScheme.primary
                                 )
                                 Text(
-                                    text = "Ampidiro SMS natao kopia (Paste)",
+                                    text = "Coller SMS (natao kopia)",
                                     style = MaterialTheme.typography.titleSmall,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
@@ -401,7 +426,11 @@ fun SmsImportScreen(
                                                 selectedKeys = selectedKeys + parsed.uniqueKey
                                             }
                                             pasteText = ""
-                                            pasteMessage = "Voavaky: ${parsed.directionLabel} — ${formatAriary(parsed.amount)}"
+                                            pasteMessage = if (parsed.needsFraisReview) {
+                                                "Voavaky: ${parsed.directionLabel} — ahitsio ny sarany vao tehirizina!"
+                                            } else {
+                                                "Voavaky: ${parsed.directionLabel} — ${formatAriary(parsed.amount)}"
+                                            }
                                         }
                                     },
                                     modifier = Modifier
@@ -431,15 +460,28 @@ fun SmsImportScreen(
                 }
             }
 
-            // Operator filter chips
+            // Operator + Needs Review filter chips
             item {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     item {
                         FilterChip(
-                            selected = selectedOp == null,
-                            onClick = { selectedOp = null },
+                            selected = selectedOp == null && !onlyNeedsReview,
+                            onClick = {
+                                selectedOp = null
+                                onlyNeedsReview = false
+                            },
                             label = { Text("Rehetra") }
                         )
+                    }
+                    if (reviewCount > 0) {
+                        item {
+                            FilterChip(
+                                selected = onlyNeedsReview,
+                                onClick = { onlyNeedsReview = !onlyNeedsReview },
+                                label = { Text("Mila ahitsy ($reviewCount)") },
+                                modifier = Modifier.testTag("sms_filter_needs_review")
+                            )
+                        }
                     }
                     items(listOf(CashOperator.MVOLA, CashOperator.ORANGE, CashOperator.AIRTEL)) { op ->
                         FilterChip(
@@ -509,7 +551,7 @@ fun SmsImportScreen(
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             CircularProgressIndicator()
                             Spacer(Modifier.height(8.dp))
-                            Text("Mamaky SMS...", style = MaterialTheme.typography.bodyMedium)
+                            Text(scanProgressText.ifBlank { "Mamaky SMS..." }, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }
@@ -553,6 +595,7 @@ fun SmsImportScreen(
                         item = item,
                         alreadySaved = saved,
                         checked = checked,
+                        onEditFrais = { editingItem = item },
                         onToggle = {
                             if (!saved) {
                                 selectedKeys = if (checked) {
@@ -567,6 +610,102 @@ fun SmsImportScreen(
             }
         }
     }
+
+    editingItem?.let { current ->
+        var fraisText by remember(current.uniqueKey) { mutableStateOf(current.frais.toString()) }
+        var commText by remember(current.uniqueKey) { mutableStateOf(current.commission.toString()) }
+        val previewFrais = fraisText.toLongOrNull() ?: 0L
+        val previewComm = commText.toLongOrNull() ?: 0L
+        val previewProfit = TariffTables.computeInternalProfit(
+            operator = current.operator,
+            txType = current.txType,
+            amount = current.amount,
+            commissionOrBonus = previewComm,
+            frais = previewFrais,
+            tariffConfig = tariffConfig,
+        )
+
+        AlertDialog(
+            onDismissRequest = { editingItem = null },
+            title = { Text("Ahitsy ny Sarany (Frais)") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "${current.directionLabel} · ${formatAriary(current.amount)}\n${current.customerRef}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = fraisText,
+                        onValueChange = { fraisText = it.filter(Char::isDigit).take(8) },
+                        label = { Text("Sarany / Frais (Ar)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("sms_edit_frais_input")
+                    )
+                    OutlinedTextField(
+                        value = commText,
+                        onValueChange = { commText = it.filter(Char::isDigit).take(8) },
+                        label = { Text("Vaomiera / Bonus (Ar)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("sms_edit_commission_input")
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Tombony kajy:",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Text(
+                                text = formatAriary(previewProfit),
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val updated = current.copy(
+                            frais = previewFrais,
+                            commission = previewComm,
+                            needsFraisReview = false,
+                        )
+                        scannedItems = scannedItems.map {
+                            if (it.uniqueKey == current.uniqueKey) updated else it
+                        }
+                        if (!isAlreadySaved(updated)) {
+                            selectedKeys = selectedKeys + updated.uniqueKey
+                        }
+                        editingItem = null
+                    },
+                    modifier = Modifier.testTag("sms_edit_frais_save_button")
+                ) {
+                    Text("Vita & Tehirizo")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingItem = null }) {
+                    Text("Aoka ihany")
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -574,6 +713,7 @@ private fun ParsedSmsRowCard(
     item: ParsedSmsTransaction,
     alreadySaved: Boolean,
     checked: Boolean,
+    onEditFrais: () -> Unit,
     onToggle: () -> Unit,
 ) {
     Surface(
@@ -582,8 +722,11 @@ private fun ParsedSmsRowCard(
         else MaterialTheme.colorScheme.surface,
         border = BorderStroke(
             width = if (checked) 1.5.dp else 1.dp,
-            color = if (checked) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+            color = when {
+                item.needsFraisReview && !alreadySaved -> Color(0xFFD97706)
+                checked -> MaterialTheme.colorScheme.primary
+                else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+            }
         ),
         modifier = Modifier
             .fillMaxWidth()
@@ -592,7 +735,7 @@ private fun ParsedSmsRowCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 10.dp),
+                .padding(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (alreadySaved) {
@@ -614,7 +757,7 @@ private fun ParsedSmsRowCard(
             }
 
             OperatorBadge(operator = item.operator)
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(8.dp))
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -642,9 +785,45 @@ private fun ParsedSmsRowCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                // Clear status badge: Vita / Ahitsy sarany / Sarany X Ar
+                Spacer(Modifier.height(3.dp))
+                when {
+                    alreadySaved -> {
+                        Text(
+                            text = "Efa voatahiry",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = PositiveGreen
+                        )
+                    }
+                    item.needsFraisReview -> {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = Color(0xFFFEF3C7)
+                        ) {
+                            Text(
+                                text = "Ahitsy sarany",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = Color(0xFFB45309),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    item.frais > 0L -> {
+                        Text(
+                            text = "Sarany: ${formatAriary(item.frais)} · Vita",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                            color = PositiveGreen
+                        )
+                    }
+                    else -> {
+                        Text(
+                            text = "Vita",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                            color = PositiveGreen
+                        )
+                    }
+                }
             }
-
-            Spacer(Modifier.width(6.dp))
 
             Column(horizontalAlignment = Alignment.End) {
                 Text(
@@ -659,12 +838,18 @@ private fun ParsedSmsRowCard(
                         color = MaterialTheme.colorScheme.secondary
                     )
                 }
-                if (alreadySaved) {
-                    Text(
-                        text = "Efa voatahiry",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = PositiveGreen
-                    )
+                if (!alreadySaved) {
+                    IconButton(
+                        onClick = onEditFrais,
+                        modifier = Modifier.testTag("sms_edit_frais_btn_${item.uniqueKey}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Edit,
+                            contentDescription = "Ahitsy sarany",
+                            tint = if (item.needsFraisReview) Color(0xFFB45309) else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
         }

@@ -7,14 +7,21 @@ import kotlinx.coroutines.withContext
 
 object SmsReader {
 
+    private data class RawSms(
+        val address: String,
+        val body: String,
+        val dateMillis: Long,
+    )
+
     /**
-     * Reads recent inbox SMS from the device and returns all recognized CashPoint transactions.
-     * Caller must hold android.permission.READ_SMS before calling this function.
+     * Reads recent inbox SMS from the device with pre-filtering on Dispatchers.IO
+     * and regex parsing on Dispatchers.Default for maximum speed on 1000-2500+ SMS inboxes.
      */
     suspend fun readInboxTransactions(
         context: Context,
         sinceDays: Int? = 30,
-        maxMessages: Int = 600,
+        maxMessages: Int = 2500,
+        onProgress: ((scanned: Int, found: Int) -> Unit)? = null,
     ): Result<List<ParsedSmsTransaction>> = withContext(Dispatchers.IO) {
         try {
             val resolver = context.contentResolver
@@ -35,9 +42,9 @@ object SmsReader {
                 null
             }
 
-            val parsed = mutableListOf<ParsedSmsTransaction>()
-            val seenKeys = mutableSetOf<String>()
-
+            // Phase 1: Fast cursor scan with cheap keyword filter
+            val candidates = ArrayList<RawSms>(256)
+            var totalScanned = 0
             resolver.query(
                 Telephony.Sms.Inbox.CONTENT_URI,
                 projection,
@@ -48,20 +55,33 @@ object SmsReader {
                 val addrIdx = cursor.getColumnIndex(Telephony.Sms.ADDRESS)
                 val bodyIdx = cursor.getColumnIndex(Telephony.Sms.BODY)
                 val dateIdx = cursor.getColumnIndex(Telephony.Sms.DATE)
-                var scanned = 0
 
-                while (cursor.moveToNext() && scanned < maxMessages) {
-                    scanned++
-                    val address = if (addrIdx >= 0) cursor.getString(addrIdx).orEmpty() else ""
+                while (cursor.moveToNext() && totalScanned < maxMessages) {
+                    totalScanned++
                     val body = if (bodyIdx >= 0) cursor.getString(bodyIdx).orEmpty() else ""
+                    if (body.length < 18) continue
+                    val address = if (addrIdx >= 0) cursor.getString(addrIdx).orEmpty() else ""
+                    if (!SmsParser.mightBeTransactionSms(address, body)) continue
                     val dateMillis = if (dateIdx >= 0) cursor.getLong(dateIdx) else System.currentTimeMillis()
-                    if (body.isBlank()) continue
+                    candidates.add(RawSms(address, body, dateMillis))
+                }
+            }
 
-                    val tx = SmsParser.parse(address, body, dateMillis)
+            // Phase 2: Parse filtered candidates off the IO thread
+            val parsed = withContext(Dispatchers.Default) {
+                val out = ArrayList<ParsedSmsTransaction>(candidates.size)
+                val seenKeys = HashSet<String>(candidates.size * 2)
+                for (i in candidates.indices) {
+                    val raw = candidates[i]
+                    val tx = SmsParser.parse(raw.address, raw.body, raw.dateMillis)
                     if (tx != null && seenKeys.add(tx.uniqueKey)) {
-                        parsed.add(tx)
+                        out.add(tx)
+                    }
+                    if (onProgress != null && (i % 40 == 0 || i == candidates.lastIndex)) {
+                        onProgress(i + 1, out.size)
                     }
                 }
+                out
             }
 
             Result.success(parsed)

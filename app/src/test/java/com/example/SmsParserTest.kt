@@ -245,5 +245,102 @@ class SmsParserTest {
         assertEquals(67L, jiramaTier!!.bonus)
         // Exact value from user's sheet cell O25: 600 - 500 + 67 = 167
         assertEquals(167L, jiramaTier.profit)
+
+        // Orange/Airtel Dépôt with editable frais uses same formula: 2600 - 1300 - 400 + 200 = 1100
+        val orangeProfit = TariffTables.computeInternalProfit(
+            CashOperator.ORANGE, TxType.DEPOT, 31_300L, 200L, 400L
+        )
+        assertEquals(1_100L, orangeProfit)
+    }
+
+    @Test
+    fun verifyNeedsFraisReviewFlag() {
+        val mvolaDepot = SmsParser.parse(
+            "MVola",
+            "Vous avez credite Manamiharisoa Estelle (0383456967) de 40 000 Ar le 21/12/26 a 16:21. Bonus:292 Ar. Solde : 1 0186 Ar. Ref: 13078047248"
+        )!!
+        assertFalse(mvolaDepot.needsFraisReview)
+
+        val orangeDepot = SmsParser.parse(
+            "OrangeMoney",
+            "Depot de 1000 Ar pour FANO (0325930748) réussi. Commission : 8.0 Ar. Nouveau solde: 5135 Ar. Trans Id: CI261211.0754.B99820."
+        )!!
+        assertTrue(orangeDepot.needsFraisReview)
+
+        val airtelDepot = SmsParser.parse(
+            "AirtelMoney",
+            "Depot de Ar10000 pour Tolotriniaina FANOMEZANTSOA *32910698.Commission 170 Ar.Solde Ar981337 ID:CI261204.0825.E10392"
+        )!!
+        assertTrue(airtelDepot.needsFraisReview)
+
+        val mvolaTransferOutWithFrais = SmsParser.parse(
+            "MVola",
+            "2 000 Ar envoye a TSIORY 0387661205 le 21/12/26 a 15:44. Frais: 25 Ar. Raison: 2. Solde: 656 480 Ar. Ref: 13075196775"
+        )!!
+        assertFalse(mvolaTransferOutWithFrais.needsFraisReview)
+
+        val mvolaTransferInNoFrais = SmsParser.parse(
+            "MVola",
+            "2 000 Ar recu de RAZAFINARIVO 0349541634 le 21/12/26 a 15:44. Raison: 2. Solde: 1 120 358 Ar. Ref 13075196775"
+        )!!
+        assertTrue(mvolaTransferInNoFrais.needsFraisReview)
+    }
+
+    @Test
+    fun verifyComputeBalancesUsesSmsBalanceAfterInsteadOfCancellingToZero() {
+        val acc = com.example.data.UserAccount(
+            openingCash = 0L,
+            openingMvola = 0L,
+            openingOrange = 0L,
+            openingAirtel = 0L,
+        )
+        val txs = listOf(
+            com.example.data.CashTransaction(
+                id = "1",
+                dateKey = "2026-12-21",
+                smsTime = "10:00",
+                operator = CashOperator.MVOLA.name,
+                txType = TxType.DEPOT.name,
+                amount = 100_000L,
+                commission = 500L,
+                balanceAfter = 1_500_000L,
+            ),
+            com.example.data.CashTransaction(
+                id = "2",
+                dateKey = "2026-12-21",
+                smsTime = "11:00",
+                operator = CashOperator.ORANGE.name,
+                txType = TxType.DEPOT.name,
+                amount = 50_000L,
+                commission = 250L,
+                balanceAfter = 300_000L,
+                frais = 0L,
+            ),
+            com.example.data.CashTransaction(
+                id = "3",
+                dateKey = "2026-12-21",
+                smsTime = "12:00",
+                operator = CashOperator.AIRTEL.name,
+                txType = TxType.TRANSFERT.name,
+                note = "Afindra Miditra (azo)",
+                amount = 20_000L,
+                balanceAfter = 200_000L,
+                frais = 0L,
+            ),
+        )
+        val bal = com.example.data.computeBalances(acc, txs, todayKey = "2026-12-21")
+        assertTrue(bal.usingSmsMvola)
+        assertTrue(bal.usingSmsOrange)
+        assertTrue(bal.usingSmsAirtel)
+        assertEquals(1_500_000L, bal.mvola)
+        assertEquals(300_000L, bal.orange)
+        assertEquals(200_000L, bal.airtel)
+        assertEquals(130_000L, bal.cash) // +100k +50k -20k
+        assertEquals(2_130_000L, bal.totalBalance)
+        assertEquals(2, bal.pendingFraisCount) // Orange Dépôt + Airtel Transfert
+        assertEquals(2, bal.allCategories.depotCount)
+        assertEquals(150_000L, bal.allCategories.depotAmount)
+        assertEquals(1, bal.allCategories.transferInCount)
+        assertEquals(20_000L, bal.allCategories.transferInAmount)
     }
 }
