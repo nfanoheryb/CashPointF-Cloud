@@ -25,10 +25,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.ContentCopy
+import com.example.BuildConfig
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PhoneAndroid
@@ -521,7 +522,7 @@ fun SettingsScreen(
                                 .height(48.dp)
                                 .testTag("support_whatsapp_button")
                         ) {
-                            Icon(Icons.Filled.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("WhatsApp")
                         }
@@ -568,6 +569,20 @@ fun SettingsScreen(
                 Spacer(Modifier.width(8.dp))
                 Text("Hivoaka amin'ity finday ity", style = MaterialTheme.typography.titleMedium)
             }
+        }
+
+        // Version Footer
+        item {
+            Text(
+                text = "CashPointF Cloud • v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp)
+                    .testTag("app_version_label"),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
         }
     }
 

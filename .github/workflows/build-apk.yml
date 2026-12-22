@@ -36,12 +36,12 @@ jobs:
           if [ -f debug.keystore.base64 ]; then
             base64 -d debug.keystore.base64 > debug.keystore
           elif [ ! -f debug.keystore ]; then
-            keytool -genkeypair -keystore debug.keystore \
-              -storepass android -alias androiddebugkey -keypass android \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+            echo "::error::Missing debug.keystore.base64 — refusing to generate a random key that breaks APK updates and Google Sign-In."
+            exit 1
           fi
-          keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android | grep -E "SHA1:|SHA256:" || true
+          SHA1=$(keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android | grep "SHA1:" | awk '{print $2}')
+          echo "Using APK Signing SHA1: $SHA1"
+          echo "Expected SHA1:          DE:50:FC:F7:88:87:4B:49:A1:33:59:56:77:37:60:53:3E:33:70:B3"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
