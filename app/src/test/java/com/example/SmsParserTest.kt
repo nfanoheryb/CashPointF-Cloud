@@ -343,4 +343,66 @@ class SmsParserTest {
         assertEquals(1, bal.allCategories.transferInCount)
         assertEquals(20_000L, bal.allCategories.transferInAmount)
     }
+
+    @Test
+    fun verifyTsisyZeroAndVolaMialaProfitTotals() {
+        // Matches user photo 1: Airtel Dépôt 120 000 Ar, Bonus 800 Ar, Vola miala 1 900 Ar -> 5800 - 3400 - 1900 + 800 = 1300
+        val profitWithFrais = TariffTables.computeInternalProfit(
+            operator = CashOperator.AIRTEL,
+            txType = TxType.DEPOT,
+            amount = 120_000L,
+            commissionOrBonus = 800L,
+            frais = 1_900L,
+            applyFeeTable = true,
+        )
+        assertEquals(1_300L, profitWithFrais)
+
+        // Matches user photo 2: Airtel Dépôt 120 000 Ar, Bonus 800 Ar, Tsisy (0 Ar) -> table NOT applied -> 800
+        val profitTsisy = TariffTables.computeInternalProfit(
+            operator = CashOperator.AIRTEL,
+            txType = TxType.DEPOT,
+            amount = 120_000L,
+            commissionOrBonus = 800L,
+            frais = 0L,
+            applyFeeTable = false,
+        )
+        assertEquals(800L, profitTsisy)
+
+        // Default applyFeeTable also handles Tsisy (0 Ar) vs Vola miala > 0 automatically
+        assertEquals(800L, TariffTables.computeInternalProfit(CashOperator.AIRTEL, TxType.DEPOT, 120_000L, 800L, 0L))
+        assertEquals(1_300L, TariffTables.computeInternalProfit(CashOperator.AIRTEL, TxType.DEPOT, 120_000L, 800L, 1_900L))
+
+        val txs = listOf(
+            com.example.data.CashTransaction(
+                id = "a1",
+                dateKey = "2026-12-22",
+                operator = CashOperator.AIRTEL.name,
+                txType = TxType.DEPOT.name,
+                amount = 120_000L,
+                commission = 800L,
+                frais = 1_900L,
+                internalNetDelta = 1_300L,
+                internalSyncFlag = com.example.data.SYNC_FLAG_FRAIS_VERIFIED,
+            ),
+            com.example.data.CashTransaction(
+                id = "a2",
+                dateKey = "2026-12-22",
+                operator = CashOperator.AIRTEL.name,
+                txType = TxType.DEPOT.name,
+                amount = 120_000L,
+                commission = 800L,
+                frais = 0L,
+                // Legacy cached row that wrongly stored table profit (5800 - 3400 + 800 = 3200)
+                internalNetDelta = 3_200L,
+                internalSyncFlag = com.example.data.SYNC_FLAG_FRAIS_VERIFIED,
+            ),
+        )
+        val bal = com.example.data.computeBalances(null, txs, todayKey = "2026-12-22")
+        assertEquals(2_100L, bal.todayCommission)
+        assertEquals(2_100L, bal.totalCommission)
+        assertEquals(0, bal.pendingFraisCount)
+
+        val report = com.example.data.computePeriodReport(txs, "2026-12-22", com.example.data.ReportPeriod.DAY)
+        assertEquals(2_100L, report.totalCommission)
+    }
 }

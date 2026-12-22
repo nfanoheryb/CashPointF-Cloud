@@ -102,6 +102,7 @@ object TariffTables {
         commissionOrBonus: Long,
         frais: Long,
         tariffConfig: TariffConfig = defaultConfig(),
+        applyFeeTable: Boolean = (operator == CashOperator.MVOLA || frais > 0L),
     ): Long = when {
         txType == TxType.JIRAMA -> {
             val tier = findJiramaTier(amount, tariffConfig.jiramaTiers)
@@ -113,13 +114,17 @@ object TariffTables {
             }
         }
         txType == TxType.DEPOT -> {
-            val tier = findSendWithdrawTier(amount, tariffConfig.sendWithdrawTiers)
-            if (tier != null) {
-                tier.sendAndWithdrawFee - tier.withdrawFee - frais + commissionOrBonus
+            if (!applyFeeTable) {
+                commissionOrBonus
             } else {
-                commissionOrBonus - frais
+                val tier = findSendWithdrawTier(amount, tariffConfig.sendWithdrawTiers)
+                if (tier != null) {
+                    tier.sendAndWithdrawFee - tier.withdrawFee - frais + commissionOrBonus
+                } else {
+                    commissionOrBonus - frais
+                }
             }
         }
-        else -> commissionOrBonus - frais
+        else -> if (applyFeeTable) commissionOrBonus - frais else commissionOrBonus
     }
 }

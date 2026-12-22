@@ -68,6 +68,7 @@ import com.example.data.TxType
 import com.example.data.UiState
 import com.example.data.dateKeyFromMillis
 import com.example.data.displayCategoryLabel
+import com.example.data.effectiveProfit
 import com.example.data.formatDateKeyShort
 import com.example.data.isIncomingTransfer
 import com.example.data.needsFraisReview
@@ -171,7 +172,7 @@ fun LedgerScreen(
         }.sumOf { it.amount }
     }
     val totalComm = remember(filteredList) {
-        filteredList.sumOf { it.commission }
+        filteredList.sumOf { it.effectiveProfit() }
     }
     val totalVolume = remember(filteredList) {
         filteredList.sumOf { it.amount }
@@ -479,8 +480,8 @@ fun LedgerScreen(
                         Text(formatAriary(totalOut), style = MonoAmountSmall, color = NegativeRed)
                     }
                     Column(horizontalAlignment = Alignment.End) {
-                        Text("Vaomiera", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(formatAriary(totalComm), style = MonoAmountSmall, color = MaterialTheme.colorScheme.secondary)
+                        Text("Tombony", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(formatAriary(totalComm, showSign = totalComm < 0L), style = MonoAmountSmall, color = if (totalComm >= 0L) MaterialTheme.colorScheme.secondary else NegativeRed)
                     }
                 }
             }
@@ -622,7 +623,7 @@ private fun TransactionsTableView(
                     TableHeaderCell("Daty", 96)
                     TableHeaderCell("Vola", 106)
                     TableHeaderCell("Sarany", 84)
-                    TableHeaderCell("Vaomiera", 88)
+                    TableHeaderCell("Tombony", 92)
                     TableHeaderCell("Ambimbola", 110)
                 }
 
@@ -697,7 +698,7 @@ private fun TransactionsTableView(
                                 )
                             }
                         }
-                        TableBodyCell(formatAriary(tx.commission), 88)
+                        TableBodyCell(formatAriary(tx.effectiveProfit(), showSign = tx.effectiveProfit() < 0L), 92)
                         TableBodyCell(tx.balanceAfter?.let { formatAriary(it) } ?: "—", 110)
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.12f))
@@ -725,9 +726,9 @@ private fun TransactionsTableView(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "+${formatAriary(totalCommission)}",
+                        text = formatAriary(totalCommission, showSign = true),
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = PositiveGreen
+                        color = if (totalCommission >= 0L) PositiveGreen else NegativeRed
                     )
                 }
             }

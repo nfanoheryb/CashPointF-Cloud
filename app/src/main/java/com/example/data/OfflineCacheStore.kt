@@ -9,6 +9,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -78,11 +79,133 @@ class OfflineCacheStore(context: Context) {
             .apply()
     }
 
+    // --- Automatic SMS offline queue & deduplication ---
+
+    @Synchronized
+    fun enqueuePendingSms(tx: ParsedSmsTransaction) {
+        val existingArr = runCatching {
+            JSONArray(prefs.getString(PENDING_SMS_QUEUE_KEY, "[]") ?: "[]")
+        }.getOrElse { JSONArray() }
+
+        for (i in 0 until existingArr.length()) {
+            val obj = existingArr.optJSONObject(i) ?: continue
+            if (obj.optString("uniqueKey") == tx.uniqueKey) return
+        }
+
+        val item = JSONObject()
+            .put("uniqueKey", tx.uniqueKey)
+            .put("operator", tx.operator.name)
+            .put("txType", tx.txType.name)
+            .put("dateKey", tx.dateKey)
+            .put("smsTime", tx.smsTime)
+            .put("customerName", tx.customerName)
+            .put("customerPhone", tx.customerPhone)
+            .put("customerRef", tx.customerRef)
+            .put("amount", tx.amount)
+            .put("commission", tx.commission)
+            .put("frais", tx.frais)
+            .put("balanceAfter", tx.balanceAfter ?: -1L)
+            .put("smsRef", tx.smsRef)
+            .put("directionLabel", tx.directionLabel)
+            .put("sender", tx.sender)
+            .put("rawBody", tx.rawBody.take(400))
+            .put("timestampMillis", tx.timestampMillis)
+            .put("isCashIn", tx.isCashIn)
+            .put("needsFraisReview", tx.needsFraisReview)
+
+        existingArr.put(item)
+        // Keep queue bounded
+        val trimmed = if (existingArr.length() > MAX_PENDING_SMS) {
+            val copy = JSONArray()
+            for (i in (existingArr.length() - MAX_PENDING_SMS) until existingArr.length()) {
+                copy.put(existingArr.optJSONObject(i))
+            }
+            copy
+        } else {
+            existingArr
+        }
+        prefs.edit().putString(PENDING_SMS_QUEUE_KEY, trimmed.toString()).apply()
+    }
+
+    @Synchronized
+    fun readPendingSmsQueue(): List<ParsedSmsTransaction> {
+        val arr = runCatching {
+            JSONArray(prefs.getString(PENDING_SMS_QUEUE_KEY, "[]") ?: "[]")
+        }.getOrElse { return emptyList() }
+        val result = ArrayList<ParsedSmsTransaction>(arr.length())
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val balRaw = obj.optLong("balanceAfter", -1L)
+            result.add(
+                ParsedSmsTransaction(
+                    uniqueKey = obj.optString("uniqueKey"),
+                    operator = CashOperator.fromRaw(obj.optString("operator")),
+                    txType = TxType.fromRaw(obj.optString("txType")),
+                    dateKey = obj.optString("dateKey", todayDateKey()),
+                    smsTime = obj.optString("smsTime"),
+                    customerName = obj.optString("customerName"),
+                    customerPhone = obj.optString("customerPhone"),
+                    customerRef = obj.optString("customerRef"),
+                    amount = obj.optLong("amount", 0L),
+                    commission = obj.optLong("commission", 0L),
+                    frais = obj.optLong("frais", 0L),
+                    balanceAfter = if (balRaw >= 0L) balRaw else null,
+                    smsRef = obj.optString("smsRef"),
+                    directionLabel = obj.optString("directionLabel"),
+                    sender = obj.optString("sender"),
+                    rawBody = obj.optString("rawBody"),
+                    timestampMillis = obj.optLong("timestampMillis", System.currentTimeMillis()),
+                    isCashIn = obj.optBoolean("isCashIn", true),
+                    needsFraisReview = obj.optBoolean("needsFraisReview", false),
+                )
+            )
+        }
+        return result
+    }
+
+    @Synchronized
+    fun clearPendingSmsQueue(processedKeys: Set<String>) {
+        if (processedKeys.isEmpty()) return
+        val arr = runCatching {
+            JSONArray(prefs.getString(PENDING_SMS_QUEUE_KEY, "[]") ?: "[]")
+        }.getOrElse { return }
+        val remaining = JSONArray()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            if (obj.optString("uniqueKey") !in processedKeys) {
+                remaining.put(obj)
+            }
+        }
+        prefs.edit().putString(PENDING_SMS_QUEUE_KEY, remaining.toString()).apply()
+    }
+
+    fun getProcessedSmsKeys(userId: String): Set<String> {
+        if (userId.isBlank()) return emptySet()
+        return prefs.getStringSet(processedSmsKey(userId), emptySet())?.toSet() ?: emptySet()
+    }
+
+    @Synchronized
+    fun markSmsKeysProcessed(userId: String, newKeys: Collection<String>) {
+        if (userId.isBlank() || newKeys.isEmpty()) return
+        val current = LinkedHashSet<String>(prefs.getStringSet(processedSmsKey(userId), emptySet()) ?: emptySet())
+        current.addAll(newKeys.filter(String::isNotBlank))
+        val trimmed = if (current.size > MAX_PROCESSED_KEYS) {
+            current.toList().takeLast(MAX_PROCESSED_KEYS).toSet()
+        } else {
+            current
+        }
+        prefs.edit().putStringSet(processedSmsKey(userId), trimmed).apply()
+    }
+
     private fun accountKey(userId: String) = "acc_profile_$userId"
     private fun unlockKey(userId: String, deviceId: String) = "unlocked_${userId}_$deviceId"
+    private fun processedSmsKey(userId: String) = "processed_sms_keys_$userId"
 
     companion object {
         private const val PREFS_NAME = "cashpointf_offline_cache"
+        private const val PENDING_SMS_QUEUE_KEY = "pending_sms_queue_v1"
+        private const val MAX_PENDING_SMS = 200
+        private const val MAX_PROCESSED_KEYS = 2000
 
         fun isNetworkAvailable(context: Context): Boolean {
             val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager

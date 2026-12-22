@@ -73,6 +73,7 @@ import com.example.data.TxType
 import com.example.data.UiState
 import com.example.data.UserAccount
 import com.example.data.WalletBalances
+import com.example.data.effectiveProfit
 import com.example.data.formatDateKeyShort
 import com.example.data.shiftDateKey
 import com.example.data.todayDateKey
@@ -128,7 +129,7 @@ fun DashboardScreen(
         allTransactions.filter { it.dateKey == selectedDateKey }
     }
     val selectedDayCommission = remember(selectedDayTransactions) {
-        selectedDayTransactions.sumOf { it.commission }
+        selectedDayTransactions.sumOf { it.effectiveProfit() }
     }
     val cat = if (showTodayCategories) balances.todayCategories else balances.allCategories
     val hasSmsFloat = balances.usingSmsMvola || balances.usingSmsOrange || balances.usingSmsAirtel
@@ -391,7 +392,7 @@ fun DashboardScreen(
                     ) {
                         Column {
                             Text(
-                                text = if (selectedDateKey == todayKey) "Vaomiera anio" else "Vaomiera (${formatDateKeyShort(selectedDateKey).take(5)})",
+                                text = if (selectedDateKey == todayKey) "Tombony anio" else "Tombony (${formatDateKeyShort(selectedDateKey).take(5)})",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = Color.White.copy(alpha = 0.75f)
                             )

@@ -31,10 +31,13 @@ import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.ContentCopy
 import com.example.BuildConfig
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PhonelinkOff
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.Store
 import androidx.compose.material.icons.filled.TableChart
@@ -66,6 +69,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.example.data.AppLockStore
 import com.example.data.CashTransaction
 import com.example.data.DeviceSession
 import com.example.data.ExportUtils
@@ -111,8 +115,13 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val appLockStore = remember(context) { AppLockStore(context) }
+    var isPinLockEnabled by remember { mutableStateOf(appLockStore.isLockEnabled()) }
     var showEditShopDialog by remember { mutableStateOf(false) }
     var showPasswordDialog by remember { mutableStateOf(false) }
+    var showPinSetupDialog by remember { mutableStateOf(false) }
+    var showDisablePinDialog by remember { mutableStateOf(false) }
+    var generatedRecoveryCode by remember { mutableStateOf<String?>(null) }
 
     val devicesList = (activeDevicesState as? UiState.Success)?.data ?: emptyList()
 
@@ -414,6 +423,129 @@ fun SettingsScreen(
             }
         }
 
+        // Hidiny & Fiarovana (Offline) — 4-digit PIN lock + CPF Recovery/Keygen Code
+        item {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Shield,
+                                contentDescription = null,
+                                tint = EmeraldDeep,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = "Hidiny & Fiarovana (Offline)",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(50.dp),
+                            color = if (isPinLockEnabled) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant
+                            }
+                        ) {
+                            Text(
+                                text = if (isPinLockEnabled) "Mandeha" else "Tsy mandeha",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (isPinLockEnabled) EmeraldDeep else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "Hidio amin'ny kaody 4 isa ny CashPointF Cloud (miasa offline). Misokatra koa amin'ny kaody famonjena CPF na hidin'ny finday.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    if (!isPinLockEnabled) {
+                        Button(
+                            onClick = { showPinSetupDialog = true },
+                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldDeep),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("settings_enable_pin_lock_button")
+                        ) {
+                            Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Asio kaody hidiny (4 isa)")
+                        }
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedButton(
+                                onClick = { showPinSetupDialog = true },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("settings_change_pin_button")
+                            ) {
+                                Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Hanova PIN", maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    scope.launch {
+                                        val code = withContext(Dispatchers.Default) {
+                                            appLockStore.regenerateRecoveryCode()
+                                        }
+                                        generatedRecoveryCode = code
+                                    }
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("settings_new_recovery_code_button")
+                            ) {
+                                Icon(Icons.Filled.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Keygen", maxLines = 1)
+                            }
+                        }
+                        TextButton(
+                            onClick = { showDisablePinDialog = true },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("settings_disable_pin_button")
+                        ) {
+                            Icon(
+                                Icons.Filled.LockOpen,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Esory ny hidiny", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            }
+        }
+
         // Tahiry & Famindrana Finday (CSV / JSON Backup & Restore)
         item {
             Surface(
@@ -707,6 +839,194 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showPasswordDialog = false }) { Text("Aoka ihany") }
+            }
+        )
+    }
+
+    if (showPinSetupDialog) {
+        var newPin by remember { mutableStateOf("") }
+        var confirmPin by remember { mutableStateOf("") }
+        var pinError by remember { mutableStateOf<String?>(null) }
+
+        AlertDialog(
+            onDismissRequest = { showPinSetupDialog = false },
+            title = { Text(if (isPinLockEnabled) "Hanova kaody hidiny (4 isa)" else "Asio kaody hidiny (4 isa)") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Rehefa voatahiry dia hisy kaody famonjena CPF (Keygen) avoaka indray mandeha ho fitahirizana.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = newPin,
+                        onValueChange = {
+                            newPin = it.filter(Char::isDigit).take(4)
+                            pinError = null
+                        },
+                        label = { Text("Kaody hidiny (4 isa)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("pin_setup_input")
+                    )
+                    OutlinedTextField(
+                        value = confirmPin,
+                        onValueChange = {
+                            confirmPin = it.filter(Char::isDigit).take(4)
+                            pinError = null
+                        },
+                        label = { Text("Hamafiso ny kaody (4 isa)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        singleLine = true,
+                        isError = pinError != null,
+                        supportingText = pinError?.let { { Text(it) } },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("pin_setup_confirm_input")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldDeep),
+                    onClick = {
+                        when {
+                            newPin.length != 4 -> pinError = "Isa 4 no ilaina."
+                            newPin != confirmPin -> pinError = "Tsy mitovy ireo kaody roa."
+                            else -> {
+                                scope.launch {
+                                    val code = withContext(Dispatchers.Default) {
+                                        appLockStore.enableOrUpdatePin(newPin)
+                                    }
+                                    isPinLockEnabled = true
+                                    showPinSetupDialog = false
+                                    generatedRecoveryCode = code
+                                }
+                            }
+                        }
+                    },
+                    modifier = Modifier.testTag("pin_setup_save_button")
+                ) {
+                    Text("Tehirizo")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPinSetupDialog = false }) { Text("Aoka ihany") }
+            }
+        )
+    }
+
+    if (showDisablePinDialog) {
+        var currentPinOrKey by remember { mutableStateOf("") }
+        var disableError by remember { mutableStateOf<String?>(null) }
+
+        AlertDialog(
+            onDismissRequest = { showDisablePinDialog = false },
+            title = { Text("Esory ny hidiny") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Ampidiro ny kaody PIN (4 isa) na kaody famonjena CPF hanesorana ny hidiny.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = currentPinOrKey,
+                        onValueChange = {
+                            currentPinOrKey = it.take(16)
+                            disableError = null
+                        },
+                        label = { Text("PIN na Kaody famonjena") },
+                        singleLine = true,
+                        isError = disableError != null,
+                        supportingText = disableError?.let { { Text(it) } },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    onClick = {
+                        scope.launch {
+                            val ok = withContext(Dispatchers.Default) {
+                                appLockStore.verifyPin(currentPinOrKey) ||
+                                    appLockStore.verifyRecoveryCode(currentPinOrKey)
+                            }
+                            if (ok) {
+                                appLockStore.disableLock()
+                                isPinLockEnabled = false
+                                showDisablePinDialog = false
+                                onCopyIdNotice("Nesorina ny hidin'ny app.")
+                            } else {
+                                disableError = "Diso ny PIN na ny kaody famonjena."
+                            }
+                        }
+                    }
+                ) {
+                    Text("Esory")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDisablePinDialog = false }) { Text("Aoka ihany") }
+            }
+        )
+    }
+
+    val recoveryToDisplay = generatedRecoveryCode
+    if (recoveryToDisplay != null) {
+        AlertDialog(
+            onDismissRequest = { generatedRecoveryCode = null },
+            title = { Text("Kaody famonjena (Keygen)") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Tehirizo tsara ity kaody ity! Ampiasaina raha adino ny kaody hidiny 4 isa (miasa offline).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = recoveryToDisplay,
+                                style = MonoIdStyle.copy(fontWeight = FontWeight.Bold),
+                                color = EmeraldDeep
+                            )
+                            IconButton(
+                                onClick = {
+                                    val cb = context.getSystemService(ClipboardManager::class.java)
+                                    cb?.setPrimaryClip(ClipData.newPlainText("CPF Recovery", recoveryToDisplay))
+                                    onCopyIdNotice("Nadika ny kaody famonjena: $recoveryToDisplay")
+                                },
+                                modifier = Modifier.testTag("copy_recovery_code_button")
+                            ) {
+                                Icon(Icons.Filled.ContentCopy, contentDescription = "Adikao", tint = EmeraldDeep)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { generatedRecoveryCode = null },
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldDeep)
+                ) {
+                    Text("Voatahiry")
+                }
             }
         )
     }

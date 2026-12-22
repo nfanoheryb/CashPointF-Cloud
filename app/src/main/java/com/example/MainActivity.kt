@@ -19,11 +19,13 @@ import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.AP
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.AppLockStore
 import com.example.data.CashPointRepository
 import com.example.data.DeviceIdStore
 import com.example.data.OfflineCacheStore
 import com.example.data.attemptAutoSignIn
 import com.example.ui.AuthenticatedCashPointApp
+import com.example.ui.components.AppLockGate
 import com.example.ui.screens.GoogleSignInScreen
 import com.example.ui.theme.CashPointFTheme
 import com.example.ui.viewmodel.CashPointViewModel
@@ -52,7 +54,17 @@ private fun AppRootContent() {
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
+    val appLockStore = remember(context) { AppLockStore(context) }
+    var isAppLocked by remember { mutableStateOf(appLockStore.isLockEnabled()) }
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+
+    if (isAppLocked) {
+        AppLockGate(
+            appLockStore = appLockStore,
+            onUnlocked = { isAppLocked = false }
+        )
+        return
+    }
 
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { auth ->

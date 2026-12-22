@@ -627,6 +627,7 @@ class CashPointRepository(
         return try {
             val activeUid = requireUserId()
             val cleanFrais = frais.coerceIn(0L, 50_000_000L)
+            val applyTable = cleanFrais > 0L || tx.parsedOperator == CashOperator.MVOLA
             val internalProfit = TariffTables.computeInternalProfit(
                 operator = tx.parsedOperator,
                 txType = tx.parsedType,
@@ -634,6 +635,7 @@ class CashPointRepository(
                 commissionOrBonus = tx.commission,
                 frais = cleanFrais,
                 tariffConfig = tariffConfig,
+                applyFeeTable = applyTable,
             ).coerceIn(-500_000_000L, 500_000_000L)
             val updateMap = mapOf(
                 "frais" to cleanFrais,

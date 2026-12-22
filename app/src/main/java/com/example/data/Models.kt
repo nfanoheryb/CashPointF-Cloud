@@ -189,6 +189,23 @@ fun CashTransaction.needsFraisReview(): Boolean {
         )
 }
 
+/**
+ * Effective profit ("Tombony") for a transaction:
+ * - For verified/computed transactions, uses internalNetDelta (which includes tariff fees & Vola miala).
+ * - For Airtel/Orange Dépôt with Tsisy (0 Ar), the tariff table is NOT applied so only Bonus counts.
+ */
+fun CashTransaction.effectiveProfit(): Long {
+    val op = parsedOperator
+    val type = parsedType
+    if (type == TxType.DEPOT &&
+        (op == CashOperator.ORANGE || op == CashOperator.AIRTEL) &&
+        (frais ?: 0L) == 0L
+    ) {
+        return commission
+    }
+    return internalNetDelta ?: commission
+}
+
 fun CashTransaction.displayCategoryLabel(): String = when (parsedType) {
     TxType.DEPOT -> "Dépôt"
     TxType.RETRAIT -> "Retrait"
@@ -325,7 +342,7 @@ fun computePeriodReport(
     for (tx in matched) {
         cats = cats.add(tx)
         volume += tx.amount
-        comm += tx.commission
+        comm += tx.effectiveProfit()
         frais += tx.frais ?: 0L
     }
 
@@ -434,12 +451,13 @@ fun computeBalances(
             }
         }
 
-        totalCommission += tx.commission
+        val profit = tx.effectiveProfit()
+        totalCommission += profit
         if (tx.dateKey == yesterdayKey) {
-            yesterdayCommission += tx.commission
+            yesterdayCommission += profit
         }
         if (isToday) {
-            todayCommission += tx.commission
+            todayCommission += profit
             todayCount += 1
             val effectiveCashMult = if (incomingTransfer) -1L else type.cashMultiplier
             if (effectiveCashMult > 0L) todayInflow += tx.amount else todayOutflow += tx.amount
@@ -450,9 +468,9 @@ fun computeBalances(
     val useSmsOrange = openingOrange == 0L && latestOrangeBal != null
     val useSmsAirtel = openingAirtel == 0L && latestAirtelBal != null
 
-    val finalMvola = if (useSmsMvola && latestMvolaBal != null) latestMvolaBal else openingMvola + mvolaDelta
-    val finalOrange = if (useSmsOrange && latestOrangeBal != null) latestOrangeBal else openingOrange + orangeDelta
-    val finalAirtel = if (useSmsAirtel && latestAirtelBal != null) latestAirtelBal else openingAirtel + airtelDelta
+    val finalMvola = if (openingMvola == 0L && latestMvolaBal != null) latestMvolaBal else openingMvola + mvolaDelta
+    val finalOrange = if (openingOrange == 0L && latestOrangeBal != null) latestOrangeBal else openingOrange + orangeDelta
+    val finalAirtel = if (openingAirtel == 0L && latestAirtelBal != null) latestAirtelBal else openingAirtel + airtelDelta
 
     return WalletBalances(
         cash = cash,

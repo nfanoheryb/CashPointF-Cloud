@@ -1,7 +1,10 @@
 package com.example.ui.viewmodel
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.util.Log
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.CashOperator
@@ -10,7 +13,10 @@ import com.example.data.CashTransaction
 import com.example.data.DailyClosing
 import com.example.data.DeviceSession
 import com.example.data.OfflineCacheStore
+import com.example.data.ParsedSmsTransaction
 import com.example.data.PasswordHasher
+import com.example.data.SmsAutoEvents
+import com.example.data.SmsReader
 import com.example.data.TariffConfig
 import com.example.data.TariffTables
 import com.example.data.TxType
@@ -91,8 +97,11 @@ class CashPointViewModel(
         initialValue = WalletBalances()
     )
 
+    private val appCtx: Context = appContext.applicationContext
     private var dataJobs: MutableList<Job> = mutableListOf()
     private var deviceActivatedLocallyAtMs: Long = 0L
+    private var autoSmsSyncJob: Job? = null
+    private var hasAutoSyncedAfterUnlock: Boolean = false
 
     init {
         viewModelScope.launch {
@@ -376,6 +385,7 @@ class CashPointViewModel(
         }
 
         // 4. Transactions stream
+        hasAutoSyncedAfterUnlock = false
         dataJobs += viewModelScope.launch {
             repository.observeTransactions(currentUserId)
                 .map<List<CashTransaction>, UiState<List<CashTransaction>>> { UiState.Success(it) }
@@ -383,7 +393,20 @@ class CashPointViewModel(
                     if (isPureCancellation(error)) throw error
                     emit(UiState.Error(unwrapFirestoreError(error).message ?: "Tsy azo ny lisitry ny fifanakalozana."))
                 }
-                .collect { _transactions.value = it }
+                .collect { state ->
+                    _transactions.value = state
+                    if (state is UiState.Success && !hasAutoSyncedAfterUnlock) {
+                        hasAutoSyncedAfterUnlock = true
+                        autoSyncSms(scanInbox = true)
+                    }
+                }
+        }
+
+        // 4b. Instant offline ingestion when a new SMS arrives while the app is open
+        dataJobs += viewModelScope.launch {
+            SmsAutoEvents.incomingSmsSignal.collect {
+                autoSyncSms(scanInbox = false)
+            }
         }
 
         // 5. Daily closings stream
@@ -549,6 +572,10 @@ class CashPointViewModel(
             _isBusy.value = false
             res.fold(
                 onSuccess = { (count, queuedOffline) ->
+                    offlineCache.markSmsKeysProcessed(
+                        currentUserId,
+                        items.map { smsDedupKey(it) } + items.map { it.uniqueKey }
+                    )
                     _feedbackMessage.value = if (queuedOffline) {
                         "SMS $count voatahiry offline — halefa cloud rehefa misy data!"
                     } else {
@@ -560,6 +587,105 @@ class CashPointViewModel(
                     _feedbackMessage.value = error.localizedMessage ?: "Tsy tafiditra ireo SMS."
                 }
             )
+        }
+    }
+
+    /**
+     * Automatically drains SMS captured by SmsAutoReceiver and (optionally) scans recent inbox SMS
+     * (last 7 days, up to 200 messages) when READ_SMS permission is already granted.
+     * Saves immediately into Firestore's offline cache — no manual "SMS taloha" tap needed!
+     */
+    fun autoSyncSms(scanInbox: Boolean = true) {
+        if (_gateState.value !is AccountGateState.Unlocked) return
+        if (autoSmsSyncJob?.isActive == true) return
+        autoSmsSyncJob = viewModelScope.launch {
+            val queued = withContext(Dispatchers.IO) { offlineCache.readPendingSmsQueue() }
+            val hasReadSms = ContextCompat.checkSelfPermission(
+                appCtx,
+                Manifest.permission.READ_SMS
+            ) == PackageManager.PERMISSION_GRANTED
+
+            val inboxItems = if (scanInbox && hasReadSms) {
+                SmsReader.readInboxTransactions(
+                    context = appCtx,
+                    sinceDays = 7,
+                    maxMessages = 200,
+                ).getOrElse { emptyList() }
+            } else {
+                emptyList()
+            }
+
+            val candidates = LinkedHashMap<String, ParsedSmsTransaction>()
+            for (item in queued) candidates[item.uniqueKey] = item
+            for (item in inboxItems) {
+                if (!candidates.containsKey(item.uniqueKey)) {
+                    candidates[item.uniqueKey] = item
+                }
+            }
+
+            if (candidates.isEmpty()) return@launch
+
+            val existingList = (_transactions.value as? UiState.Success)?.data ?: emptyList()
+            val existingRefs = existingList
+                .mapNotNull { it.smsRef?.trim()?.uppercase()?.takeIf(String::isNotEmpty) }
+                .toHashSet()
+            val existingFingerprints = existingList
+                .map { "${it.operator}_${it.amount}_${it.dateKey}_${it.smsTime.orEmpty()}" }
+                .toHashSet()
+            val processedKeys = offlineCache.getProcessedSmsKeys(currentUserId)
+
+            val newItems = candidates.values.filter { sms ->
+                val refUpper = sms.smsRef.trim().uppercase()
+                val fingerprint = "${sms.operator.name}_${sms.amount}_${sms.dateKey}_${sms.smsTime}"
+                val dedupKey = smsDedupKey(sms)
+                val alreadyInCloud = (refUpper.isNotEmpty() && refUpper in existingRefs) ||
+                    fingerprint in existingFingerprints
+                val alreadyProcessed = dedupKey in processedKeys || sms.uniqueKey in processedKeys
+                !alreadyInCloud && !alreadyProcessed
+            }
+
+            val queuedKeys = queued.map { it.uniqueKey }.toSet()
+            if (newItems.isEmpty()) {
+                if (queuedKeys.isNotEmpty()) {
+                    withContext(Dispatchers.IO) { offlineCache.clearPendingSmsQueue(queuedKeys) }
+                }
+                return@launch
+            }
+
+            val accId = _account.value?.accountId ?: "CPF-CLOUD"
+            val online = _isOnline.value
+            val res = repository.importParsedSmsTransactions(
+                items = newItems,
+                accountId = accId,
+                deviceId = currentDeviceId,
+                tariffConfig = _tariffConfig.value,
+                isOnline = online,
+            )
+            res.onSuccess { (count, queuedOffline) ->
+                val doneKeys = newItems.flatMap { listOf(it.uniqueKey, smsDedupKey(it)) }
+                withContext(Dispatchers.IO) {
+                    offlineCache.markSmsKeysProcessed(currentUserId, doneKeys)
+                    if (queuedKeys.isNotEmpty()) {
+                        offlineCache.clearPendingSmsQueue(queuedKeys)
+                    }
+                }
+                if (count > 0) {
+                    _feedbackMessage.value = if (queuedOffline || !online) {
+                        "SMS vaovao $count voatahiry ho azy (offline)!"
+                    } else {
+                        "SMS vaovao $count voatahiry ho azy!"
+                    }
+                }
+            }
+        }
+    }
+
+    private fun smsDedupKey(sms: ParsedSmsTransaction): String {
+        val refUpper = sms.smsRef.trim().uppercase()
+        return if (refUpper.isNotEmpty()) {
+            "${sms.operator.name}_REF_$refUpper"
+        } else {
+            "${sms.operator.name}_${sms.amount}_${sms.dateKey}_${sms.smsTime}"
         }
     }
 

@@ -36,6 +36,7 @@ import com.example.data.CashOperator
 import com.example.data.CashTransaction
 import com.example.data.TxType
 import com.example.data.displayCategoryLabel
+import com.example.data.effectiveProfit
 import com.example.data.isIncomingTransfer
 import com.example.data.needsFraisReview
 import com.example.ui.theme.AirtelBg
@@ -284,11 +285,12 @@ fun TransactionRowCard(
                     style = MonoAmountSmall,
                     color = if (isCashIn) PositiveGreen else NegativeRed
                 )
-                if (transaction.commission > 0L) {
+                val profit = transaction.effectiveProfit()
+                if (profit != 0L) {
                     Text(
-                        text = "+${formatAriary(transaction.commission)} vaom.",
+                        text = "${formatAriary(profit, showSign = true)} tomb.",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.secondary
+                        color = if (profit >= 0L) MaterialTheme.colorScheme.secondary else NegativeRed
                     )
                 } else {
                     Text(

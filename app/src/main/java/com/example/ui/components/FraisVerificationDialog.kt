@@ -87,6 +87,7 @@ fun FraisVerificationDialog(
         commissionOrBonus = bonus,
         frais = effectiveFrais,
         tariffConfig = tariffConfig,
+        applyFeeTable = hasFrais && effectiveFrais > 0L,
     )
 
     val title = when {
@@ -255,12 +256,20 @@ fun FraisVerificationDialog(
                         modifier = Modifier.padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        if (isDepot) {
-                            FeeBreakdownLine("Mandefa/maka", formatAriary(sendWithdrawFee))
-                            FeeBreakdownLine("Vidiny maka", formatAriary(withdrawFee))
+                        if (!hasFrais) {
+                            Text(
+                                text = "Tsisy (0 Ar) → Tsy miasa ny tabilao, ny Bonus no azo.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            if (isDepot) {
+                                FeeBreakdownLine("Mandefa/maka", formatAriary(sendWithdrawFee))
+                                FeeBreakdownLine("Vidiny maka", formatAriary(withdrawFee))
+                            }
+                            FeeBreakdownLine("Vola miala (Sarany)", formatAriary(effectiveFrais))
+                            FeeBreakdownLine("Bonus", formatAriary(bonus))
                         }
-                        FeeBreakdownLine("Vola miala (Sarany)", formatAriary(effectiveFrais))
-                        FeeBreakdownLine("Bonus / Vaomiera", formatAriary(bonus))
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
