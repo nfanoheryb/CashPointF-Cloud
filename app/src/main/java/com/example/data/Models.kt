@@ -155,6 +155,7 @@ data class WalletBalances(
     val usingSmsOrange: Boolean = false,
     val usingSmsAirtel: Boolean = false,
     val pendingFraisCount: Int = 0,
+    val yesterdayCommission: Long = 0L,
     val allCategories: CategorySummary = CategorySummary(),
     val todayCategories: CategorySummary = CategorySummary(),
 ) {
@@ -171,11 +172,14 @@ sealed interface UiState<out T> {
     data class Error(val message: String) : UiState<Nothing>
 }
 
+const val SYNC_FLAG_FRAIS_VERIFIED = 4L
+
 fun CashTransaction.isIncomingTransfer(): Boolean =
     parsedType == TxType.TRANSFERT &&
         note?.contains("azo", ignoreCase = true) == true
 
 fun CashTransaction.needsFraisReview(): Boolean {
+    if (internalSyncFlag == SYNC_FLAG_FRAIS_VERIFIED) return false
     val op = parsedOperator
     val type = parsedType
     val currentFrais = frais ?: 0L
@@ -201,6 +205,139 @@ fun todayDateKey(): String {
 fun yesterdayDateKey(): String {
     val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
     return fmt.format(Date(System.currentTimeMillis() - 86_400_000L))
+}
+
+fun dateKeyFromMillis(millis: Long): String {
+    val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+    cal.timeInMillis = millis
+    return String.format(
+        Locale.US,
+        "%04d-%02d-%02d",
+        cal.get(java.util.Calendar.YEAR),
+        cal.get(java.util.Calendar.MONTH) + 1,
+        cal.get(java.util.Calendar.DAY_OF_MONTH),
+    )
+}
+
+fun shiftDateKey(dateKey: String, days: Int): String {
+    val parser = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    val base = runCatching { parser.parse(dateKey) }.getOrNull() ?: Date()
+    val cal = java.util.Calendar.getInstance()
+    cal.time = base
+    cal.add(java.util.Calendar.DAY_OF_MONTH, days)
+    return parser.format(cal.time)
+}
+
+fun formatDateKeyShort(dateKey: String): String {
+    val parts = dateKey.split("-")
+    return if (parts.size == 3) "${parts[2]}/${parts[1]}/${parts[0]}" else dateKey
+}
+
+enum class ReportPeriod(val label: String) {
+    DAY("Andro"),
+    WEEK("Herinandro"),
+    MONTH("Volana"),
+    YEAR("Taona"),
+}
+
+data class PeriodReportData(
+    val periodLabel: String,
+    val transactions: List<CashTransaction>,
+    val categories: CategorySummary,
+    val totalVolume: Long,
+    val totalCommission: Long,
+    val totalFrais: Long,
+    val totalCount: Int,
+)
+
+fun shiftAnchorDateKey(dateKey: String, period: ReportPeriod, step: Int): String {
+    val parser = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    val base = runCatching { parser.parse(dateKey) }.getOrNull() ?: Date()
+    val cal = java.util.Calendar.getInstance()
+    cal.time = base
+    when (period) {
+        ReportPeriod.DAY -> cal.add(java.util.Calendar.DAY_OF_MONTH, step)
+        ReportPeriod.WEEK -> cal.add(java.util.Calendar.WEEK_OF_YEAR, step)
+        ReportPeriod.MONTH -> cal.add(java.util.Calendar.MONTH, step)
+        ReportPeriod.YEAR -> cal.add(java.util.Calendar.YEAR, step)
+    }
+    return parser.format(cal.time)
+}
+
+fun computePeriodReport(
+    transactions: List<CashTransaction>,
+    anchorDateKey: String,
+    period: ReportPeriod,
+): PeriodReportData {
+    val parser = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    val anchorDate = runCatching { parser.parse(anchorDateKey) }.getOrNull() ?: Date()
+    val anchorCal = java.util.Calendar.getInstance().apply {
+        firstDayOfWeek = java.util.Calendar.MONDAY
+        time = anchorDate
+    }
+    val todayKey = todayDateKey()
+    val yesterdayKey = yesterdayDateKey()
+
+    val (startKey, endKey, label) = when (period) {
+        ReportPeriod.DAY -> {
+            val prefix = when (anchorDateKey) {
+                todayKey -> "Androany • "
+                yesterdayKey -> "Omaly • "
+                else -> ""
+            }
+            Triple(anchorDateKey, anchorDateKey, "$prefix${formatDateKeyShort(anchorDateKey)}")
+        }
+        ReportPeriod.WEEK -> {
+            val startCal = (anchorCal.clone() as java.util.Calendar).apply {
+                set(java.util.Calendar.DAY_OF_WEEK, java.util.Calendar.MONDAY)
+            }
+            val endCal = (startCal.clone() as java.util.Calendar).apply {
+                add(java.util.Calendar.DAY_OF_MONTH, 6)
+            }
+            val sk = parser.format(startCal.time)
+            val ek = parser.format(endCal.time)
+            val lbl = "${formatDateKeyShort(sk).take(5)} – ${formatDateKeyShort(ek)}"
+            Triple(sk, ek, lbl)
+        }
+        ReportPeriod.MONTH -> {
+            val year = anchorCal.get(java.util.Calendar.YEAR)
+            val month = anchorCal.get(java.util.Calendar.MONTH) + 1
+            val sk = String.format(Locale.US, "%04d-%02d-01", year, month)
+            val maxDay = anchorCal.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
+            val ek = String.format(Locale.US, "%04d-%02d-%02d", year, month, maxDay)
+            val monthNames = arrayOf(
+                "Janoary", "Febroary", "Martsa", "Aprily", "Mey", "Jona",
+                "Jolay", "Aogositra", "Septambra", "Oktobra", "Novambra", "Desambra"
+            )
+            Triple(sk, ek, "${monthNames.getOrElse(month - 1) { "$month" }} $year")
+        }
+        ReportPeriod.YEAR -> {
+            val year = anchorCal.get(java.util.Calendar.YEAR)
+            Triple("$year-01-01", "$year-12-31", "Taona $year")
+        }
+    }
+
+    val matched = transactions.filter { it.dateKey in startKey..endKey }
+    var cats = CategorySummary()
+    var volume = 0L
+    var comm = 0L
+    var frais = 0L
+    for (tx in matched) {
+        cats = cats.add(tx)
+        volume += tx.amount
+        comm += tx.commission
+        frais += tx.frais ?: 0L
+    }
+
+    return PeriodReportData(
+        periodLabel = label,
+        transactions = matched,
+        categories = cats,
+        totalVolume = volume,
+        totalCommission = comm,
+        totalFrais = frais,
+        totalCount = matched.size,
+    )
 }
 
 private fun CategorySummary.add(tx: CashTransaction): CategorySummary = when (tx.parsedType) {
@@ -233,11 +370,13 @@ fun computeBalances(
     var orangeDelta = 0L
     var airtelDelta = 0L
     var todayCommission = 0L
+    var yesterdayCommission = 0L
     var totalCommission = 0L
     var todayCount = 0
     var todayInflow = 0L
     var todayOutflow = 0L
     var pendingFraisCount = 0
+    val yesterdayKey = shiftDateKey(todayKey, -1)
 
     var allCategories = CategorySummary()
     var todayCategories = CategorySummary()
@@ -296,6 +435,9 @@ fun computeBalances(
         }
 
         totalCommission += tx.commission
+        if (tx.dateKey == yesterdayKey) {
+            yesterdayCommission += tx.commission
+        }
         if (isToday) {
             todayCommission += tx.commission
             todayCount += 1
@@ -308,9 +450,9 @@ fun computeBalances(
     val useSmsOrange = openingOrange == 0L && latestOrangeBal != null
     val useSmsAirtel = openingAirtel == 0L && latestAirtelBal != null
 
-    val finalMvola = if (useSmsMvola) latestMvolaBal!! else openingMvola + mvolaDelta
-    val finalOrange = if (useSmsOrange) latestOrangeBal!! else openingOrange + orangeDelta
-    val finalAirtel = if (useSmsAirtel) latestAirtelBal!! else openingAirtel + airtelDelta
+    val finalMvola = if (useSmsMvola && latestMvolaBal != null) latestMvolaBal else openingMvola + mvolaDelta
+    val finalOrange = if (useSmsOrange && latestOrangeBal != null) latestOrangeBal else openingOrange + orangeDelta
+    val finalAirtel = if (useSmsAirtel && latestAirtelBal != null) latestAirtelBal else openingAirtel + airtelDelta
 
     return WalletBalances(
         cash = cash,
@@ -326,6 +468,7 @@ fun computeBalances(
         usingSmsOrange = useSmsOrange,
         usingSmsAirtel = useSmsAirtel,
         pendingFraisCount = pendingFraisCount,
+        yesterdayCommission = yesterdayCommission,
         allCategories = allCategories,
         todayCategories = todayCategories,
     )

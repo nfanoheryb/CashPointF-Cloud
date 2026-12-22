@@ -92,6 +92,7 @@ class CashPointViewModel(
     )
 
     private var dataJobs: MutableList<Job> = mutableListOf()
+    private var deviceActivatedLocallyAtMs: Long = 0L
 
     init {
         viewModelScope.launch {
@@ -287,8 +288,17 @@ class CashPointViewModel(
         }
     }
 
+    fun reclaimThisDevice() {
+        viewModelScope.launch {
+            _isBusy.value = true
+            _authError.value = null
+            activateDeviceAndEnterApp()
+        }
+    }
+
     private suspend fun activateDeviceAndEnterApp() {
         val online = _isOnline.value
+        deviceActivatedLocallyAtMs = System.currentTimeMillis()
         val sessionResult = repository.activateDeviceSession(
             deviceId = currentDeviceId,
             deviceName = currentDeviceName,
@@ -297,6 +307,7 @@ class CashPointViewModel(
         _isBusy.value = false
         sessionResult.fold(
             onSuccess = { revokedNames ->
+                deviceActivatedLocallyAtMs = System.currentTimeMillis()
                 _account.value?.let { offlineCache.saveAccount(currentUserId, it) }
                 offlineCache.setUnlockedOnDevice(currentUserId, currentDeviceId, true)
                 if (!online) {
@@ -317,18 +328,23 @@ class CashPointViewModel(
     private fun startLiveObservers() {
         stopLiveObservers()
 
-        // 1. Real-time device revocation watchdog (auto-logout when 3rd phone replaces this phone)
+        // 1. Real-time device revocation watchdog (ignores stale local cache snapshots so a reclaimed phone stays unlocked)
         dataJobs += viewModelScope.launch {
-            repository.observeCurrentDeviceSession(currentUserId, currentDeviceId)
+            repository.observeCurrentDeviceSessionWithMetadata(currentUserId, currentDeviceId)
                 .catch { error ->
                     if (isPureCancellation(error)) throw error
                     Log.w("CashPointVM", "Device session observer error", unwrapFirestoreError(error))
                 }
-                .collect { session ->
-                    if (session != null && !session.active && _gateState.value is AccountGateState.Unlocked) {
-                        val replacedBy = session.revokedByDeviceName ?: "Finday vaovao"
-                        stopLiveObservers()
-                        _gateState.value = AccountGateState.DeviceRevoked(replacedBy)
+                .collect { (session, isFromCache) ->
+                    if (session != null && !session.active && !isFromCache && _gateState.value is AccountGateState.Unlocked) {
+                        val revokedMs = session.revokedAt?.toDate()?.time ?: 0L
+                        val isStaleBeforeActivation =
+                            revokedMs > 0L && revokedMs < (deviceActivatedLocallyAtMs - 5_000L)
+                        if (!isStaleBeforeActivation) {
+                            val replacedBy = session.revokedByDeviceName ?: "Finday vaovao"
+                            stopLiveObservers()
+                            _gateState.value = AccountGateState.DeviceRevoked(replacedBy)
+                        }
                     }
                 }
         }
@@ -571,6 +587,37 @@ class CashPointViewModel(
 
     fun resetTariffConfig(onDone: () -> Unit = {}) {
         saveTariffConfig(TariffTables.defaultConfig(), onDone)
+    }
+
+    fun verifyTransactionFrais(
+        tx: CashTransaction,
+        frais: Long,
+        onDone: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.verifyTransactionFrais(
+                tx = tx,
+                frais = frais,
+                tariffConfig = _tariffConfig.value,
+                deviceId = currentDeviceId,
+                isOnline = _isOnline.value,
+            )
+            _isBusy.value = false
+            res.fold(
+                onSuccess = { queuedOffline ->
+                    _feedbackMessage.value = if (queuedOffline) {
+                        "Voamarina offline — halefa cloud rehefa misy data!"
+                    } else {
+                        "Voamarina soa aman-tsara!"
+                    }
+                    onDone()
+                },
+                onFailure = { error ->
+                    _feedbackMessage.value = error.localizedMessage ?: "Tsy voamarina."
+                }
+            )
+        }
     }
 
     fun deleteTransaction(txId: String, onDone: () -> Unit) {

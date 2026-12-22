@@ -18,17 +18,30 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,12 +49,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.CashTransaction
 import com.example.data.DailyClosing
+import com.example.data.ExportUtils
+import com.example.data.ReportPeriod
 import com.example.data.UiState
 import com.example.data.WalletBalances
+import com.example.data.computePeriodReport
+import com.example.data.dateKeyFromMillis
+import com.example.data.shiftAnchorDateKey
 import com.example.data.todayDateKey
 import com.example.ui.components.formatAriary
 import com.example.ui.theme.MonoAmountMedium
@@ -49,9 +73,11 @@ import com.example.ui.theme.MonoAmountSmall
 import com.example.ui.theme.NegativeRed
 import com.example.ui.theme.PositiveGreen
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ClosingScreen(
     balances: WalletBalances,
+    transactions: List<CashTransaction>,
     closingsState: UiState<List<DailyClosing>>,
     isBusy: Boolean,
     onSaveClosing: (
@@ -66,7 +92,16 @@ fun ClosingScreen(
     ) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val dateKey = remember { todayDateKey() }
+
+    var reportPeriod by remember { mutableStateOf(ReportPeriod.DAY) }
+    var reportAnchorDateKey by remember { mutableStateOf(todayDateKey()) }
+    var showReportDatePicker by remember { mutableStateOf(false) }
+
+    val periodReport = remember(transactions, reportAnchorDateKey, reportPeriod) {
+        computePeriodReport(transactions, reportAnchorDateKey, reportPeriod)
+    }
 
     var cashText by remember { mutableStateOf(balances.cash.coerceAtLeast(0L).toString()) }
     var mvolaText by remember { mutableStateOf(balances.mvola.coerceAtLeast(0L).toString()) }
@@ -97,12 +132,12 @@ fun ClosingScreen(
             ) {
                 Column {
                     Text(
-                        text = "Famaranana (Clôture)",
+                        text = "Tatitra & Famaranana",
                         style = MaterialTheme.typography.headlineMedium,
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "Daty: $dateKey",
+                        text = "Andro · Herinandro · Volana · Taona",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -117,6 +152,165 @@ fun ClosingScreen(
                     modifier = Modifier.testTag("fill_expected_closing_button")
                 ) {
                     Text("Ampifandraiso")
+                }
+            }
+        }
+
+        // Period Report Card (Andro / Herinandro / Volana / Taona)
+        item {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Tatitra araka ny fotoana",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                ExportUtils.shareCsv(
+                                    context,
+                                    periodReport.transactions,
+                                    "Tatitra_${reportPeriod.label}"
+                                )
+                            },
+                            enabled = periodReport.transactions.isNotEmpty(),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("period_report_csv_button")
+                        ) {
+                            Icon(Icons.Filled.Download, contentDescription = "Zarao CSV", modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("CSV")
+                        }
+                    }
+
+                    // Segmented Tabs: Andro / Herinandro / Volana / Taona
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(modifier = Modifier.fillMaxWidth().padding(4.dp)) {
+                            ReportPeriod.entries.forEach { period ->
+                                val active = reportPeriod == period
+                                Surface(
+                                    color = if (active) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { reportPeriod = period }
+                                        .testTag("report_period_${period.name.lowercase()}")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 2.dp)) {
+                                        Text(
+                                            text = period.label,
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                                            ),
+                                            color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Navigation bar (< Period Label Calendar >)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(
+                            onClick = { reportAnchorDateKey = shiftAnchorDateKey(reportAnchorDateKey, reportPeriod, -1) },
+                            modifier = Modifier.testTag("report_prev_period")
+                        ) {
+                            Icon(Icons.Filled.ChevronLeft, contentDescription = "Teo aloha")
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { showReportDatePicker = true }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                Icons.Filled.CalendarMonth,
+                                contentDescription = "Hisafidy daty",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = periodReport.periodLabel,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        IconButton(
+                            onClick = { reportAnchorDateKey = shiftAnchorDateKey(reportAnchorDateKey, reportPeriod, +1) },
+                            modifier = Modifier.testTag("report_next_period")
+                        ) {
+                            Icon(Icons.Filled.ChevronRight, contentDescription = "Manaraka")
+                        }
+                    }
+
+                    // Totals KPI row
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ReportKpiBox(
+                            label = "Fifanakalozana",
+                            value = "${periodReport.totalCount} isa",
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        ReportKpiBox(
+                            label = "Vaomiera / Tombony",
+                            value = formatAriary(periodReport.totalCommission),
+                            color = PositiveGreen,
+                            modifier = Modifier.weight(1.2f)
+                        )
+                        ReportKpiBox(
+                            label = "Sarany (Vola miala)",
+                            value = formatAriary(periodReport.totalFrais),
+                            color = NegativeRed,
+                            modifier = Modifier.weight(1.1f)
+                        )
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+
+                    // Category Breakdown
+                    val cat = periodReport.categories
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ReportCategoryLine("Dépôt", cat.depotCount, cat.depotAmount, PositiveGreen)
+                        ReportCategoryLine("Retrait", cat.retraitCount, cat.retraitAmount, Color(0xFFD97706))
+                        ReportCategoryLine("Fahana", cat.fahanaCount, cat.fahanaAmount, Color(0xFF0284C7))
+                        ReportCategoryLine("Faktiora", cat.faktioraCount, cat.faktioraAmount, Color(0xFF7C3AED))
+                        ReportCategoryLine("Afindra Miditra", cat.transferInCount, cat.transferInAmount, Color(0xFF0F766E))
+                        ReportCategoryLine("Afindra Mivoaka", cat.transferOutCount, cat.transferOutAmount, NegativeRed)
+                    }
                 }
             }
         }
@@ -340,6 +534,101 @@ fun ClosingScreen(
                 }
             }
         }
+    }
+
+    if (showReportDatePicker) {
+        val pickerState = rememberDatePickerState()
+        DatePickerDialog(
+            onDismissRequest = { showReportDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pickerState.selectedDateMillis?.let { millis ->
+                            reportAnchorDateKey = dateKeyFromMillis(millis)
+                        }
+                        showReportDatePicker = false
+                    }
+                ) {
+                    Text("Ekena")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showReportDatePicker = false }) {
+                    Text("Hanakatona")
+                }
+            }
+        ) {
+            DatePicker(state = pickerState)
+        }
+    }
+}
+
+@Composable
+private fun ReportKpiBox(
+    label: String,
+    value: String,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = color.copy(alpha = 0.08f),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = value,
+                style = MonoAmountSmall.copy(fontWeight = FontWeight.Bold),
+                color = color,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReportCategoryLine(
+    label: String,
+    count: Int,
+    amount: Long,
+    accent: Color,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                color = accent
+            )
+            Text(
+                text = "($count)",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Text(
+            text = formatAriary(amount),
+            style = MonoAmountSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface
+        )
     }
 }
 

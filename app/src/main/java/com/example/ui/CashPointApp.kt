@@ -44,7 +44,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.CashTransaction
 import com.example.data.TxType
 import com.example.data.UiState
+import com.example.data.needsFraisReview
 import com.example.data.performSignOut
+import com.example.ui.components.FraisVerificationDialog
 import com.example.ui.screens.ClosingScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.DeviceRevokedScreen
@@ -143,6 +145,8 @@ fun AuthenticatedCashPointApp(
         is AccountGateState.DeviceRevoked -> {
             DeviceRevokedScreen(
                 replacedByDeviceName = gate.replacedByDeviceName,
+                isBusy = isBusy,
+                onReclaimDevice = viewModel::reclaimThisDevice,
                 onReturnToLogin = signOutAction
             )
         }
@@ -155,6 +159,8 @@ fun AuthenticatedCashPointApp(
             var showTariffTable by remember { mutableStateOf(false) }
             var editingTx by remember { mutableStateOf<CashTransaction?>(null) }
             var initialType by remember { mutableStateOf(TxType.DEPOT) }
+            var verifyQueueIds by remember { mutableStateOf<List<String>>(emptyList()) }
+            var verifyQueueIndex by remember { mutableStateOf(0) }
 
             val activeDeviceCount = (activeDevicesState as? UiState.Success)?.data?.size ?: 1
             val existingTxList = (transactionsState as? UiState.Success)?.data ?: emptyList()
@@ -168,6 +174,21 @@ fun AuthenticatedCashPointApp(
                 editingTx = tx
                 initialType = tx.parsedType
                 showEditor = true
+            }
+            val onTxRowClick: (CashTransaction) -> Unit = { tx ->
+                if (tx.needsFraisReview()) {
+                    verifyQueueIds = listOf(tx.id)
+                    verifyQueueIndex = 0
+                } else {
+                    openEditSheet(tx)
+                }
+            }
+            val startPendingQueue: () -> Unit = {
+                val pending = existingTxList.filter { it.needsFraisReview() }.map { it.id }
+                if (pending.isNotEmpty()) {
+                    verifyQueueIds = pending
+                    verifyQueueIndex = 0
+                }
             }
 
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -240,7 +261,7 @@ fun AuthenticatedCashPointApp(
                                     activeDeviceCount = activeDeviceCount,
                                     transactionsState = transactionsState,
                                     onQuickAdd = openAddSheet,
-                                    onTransactionClick = openEditSheet,
+                                    onTransactionClick = onTxRowClick,
                                     onSeeAllClick = {
                                         openLedgerPendingFrais = false
                                         currentTab = AppTab.LEDGER
@@ -254,6 +275,7 @@ fun AuthenticatedCashPointApp(
                                         showSmsImport = true
                                     },
                                     onOpenTariffTable = { showTariffTable = true },
+                                    onStartPendingVerification = startPendingQueue,
                                     onOpenPendingFrais = {
                                         openLedgerPendingFrais = true
                                         currentTab = AppTab.LEDGER
@@ -267,10 +289,11 @@ fun AuthenticatedCashPointApp(
                                         openSmsWithPaste = true
                                         showSmsImport = true
                                     },
-                                    onTransactionClick = openEditSheet
+                                    onTransactionClick = onTxRowClick
                                 )
                                 AppTab.CLOSING -> ClosingScreen(
                                     balances = balances,
+                                    transactions = existingTxList,
                                     closingsState = closingsState,
                                     isBusy = isBusy,
                                     onSaveClosing = viewModel::saveClosing
@@ -321,6 +344,38 @@ fun AuthenticatedCashPointApp(
                         onSaveTariffs = viewModel::saveTariffConfig,
                         onResetTariffs = viewModel::resetTariffConfig,
                         onBack = { showTariffTable = false }
+                    )
+                }
+
+                val currentVerifyTx = verifyQueueIds.getOrNull(verifyQueueIndex)?.let { targetId ->
+                    existingTxList.firstOrNull { it.id == targetId }
+                }
+                if (currentVerifyTx != null) {
+                    FraisVerificationDialog(
+                        transaction = currentVerifyTx,
+                        queuePosition = verifyQueueIndex + 1,
+                        queueTotal = verifyQueueIds.size,
+                        tariffConfig = tariffConfig,
+                        isBusy = isBusy,
+                        onConfirm = { frais ->
+                            viewModel.verifyTransactionFrais(currentVerifyTx, frais) {
+                                if (verifyQueueIndex + 1 < verifyQueueIds.size) {
+                                    verifyQueueIndex += 1
+                                } else {
+                                    verifyQueueIds = emptyList()
+                                    verifyQueueIndex = 0
+                                }
+                            }
+                        },
+                        onEditFull = {
+                            verifyQueueIds = emptyList()
+                            verifyQueueIndex = 0
+                            openEditSheet(currentVerifyTx)
+                        },
+                        onDismiss = {
+                            verifyQueueIds = emptyList()
+                            verifyQueueIndex = 0
+                        }
                     )
                 }
 

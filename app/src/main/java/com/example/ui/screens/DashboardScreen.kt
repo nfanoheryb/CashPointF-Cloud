@@ -27,6 +27,8 @@ import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.EditNote
@@ -36,6 +38,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.TableChart
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -70,6 +73,10 @@ import com.example.data.TxType
 import com.example.data.UiState
 import com.example.data.UserAccount
 import com.example.data.WalletBalances
+import com.example.data.formatDateKeyShort
+import com.example.data.shiftDateKey
+import com.example.data.todayDateKey
+import com.example.data.yesterdayDateKey
 import com.example.ui.components.CloudDeviceStatusPill
 import com.example.ui.components.EmptyTransactionsPlaceholder
 import com.example.ui.components.TransactionRowCard
@@ -98,6 +105,7 @@ fun DashboardScreen(
     onOpenSmsImport: () -> Unit,
     onOpenPasteSms: () -> Unit,
     onOpenTariffTable: () -> Unit,
+    onStartPendingVerification: () -> Unit,
     onOpenPendingFrais: () -> Unit,
     isOnline: Boolean = true,
     modifier: Modifier = Modifier,
@@ -105,6 +113,23 @@ fun DashboardScreen(
     val context = LocalContext.current
     val allTransactions = (transactionsState as? UiState.Success)?.data ?: emptyList()
     var showTodayCategories by remember { mutableStateOf(false) }
+    var selectedDateKey by remember { mutableStateOf(todayDateKey()) }
+    val todayKey = remember { todayDateKey() }
+    val yesterdayKey = remember { yesterdayDateKey() }
+    val dateLabel = remember(selectedDateKey, todayKey, yesterdayKey) {
+        val prefix = when (selectedDateKey) {
+            todayKey -> "Androany • "
+            yesterdayKey -> "Omaly • "
+            else -> ""
+        }
+        "$prefix${formatDateKeyShort(selectedDateKey)}"
+    }
+    val selectedDayTransactions = remember(allTransactions, selectedDateKey) {
+        allTransactions.filter { it.dateKey == selectedDateKey }
+    }
+    val selectedDayCommission = remember(selectedDayTransactions) {
+        selectedDayTransactions.sumOf { it.commission }
+    }
     val cat = if (showTodayCategories) balances.todayCategories else balances.allCategories
     val hasSmsFloat = balances.usingSmsMvola || balances.usingSmsOrange || balances.usingSmsAirtel
 
@@ -141,6 +166,120 @@ fun DashboardScreen(
                     activeDeviceCount = activeDeviceCount,
                     isOnline = isOnline
                 )
+            }
+        }
+
+        // Date Switcher Pill (< Androany • dd/MM/yyyy >)
+        item {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    androidx.compose.material3.IconButton(
+                        onClick = { selectedDateKey = shiftDateKey(selectedDateKey, -1) },
+                        modifier = Modifier.testTag("dashboard_prev_day")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.ChevronLeft,
+                            contentDescription = "Andro teo aloha",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    Text(
+                        text = dateLabel,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    androidx.compose.material3.IconButton(
+                        onClick = { selectedDateKey = shiftDateKey(selectedDateKey, +1) },
+                        enabled = selectedDateKey < todayKey,
+                        modifier = Modifier.testTag("dashboard_next_day")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.ChevronRight,
+                            contentDescription = "Andro manaraka",
+                            tint = if (selectedDateKey < todayKey) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Pending Frais Review Banner (Orange/Airtel Dépôt & Afindra) matching old CashPointF flow
+        if (balances.pendingFraisCount > 0) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = Color(0xFFFEF3C7).copy(alpha = 0.9f),
+                    border = BorderStroke(1.dp, Color(0xFFD97706).copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("pending_frais_banner")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.VerifiedUser,
+                                contentDescription = "Miandry fanamarinana",
+                                tint = Color(0xFFEA580C),
+                                modifier = Modifier.size(26.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Fifanakalozana miandry fanamarinana (${balances.pendingFraisCount})",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = Color(0xFF1F2937)
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = "Hamarino tsirairay raha nisy vola miala (sarany) na tsia alohan'ny firavana.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFF4B5563)
+                                )
+                            }
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Button(
+                                onClick = onStartPendingVerification,
+                                shape = RoundedCornerShape(50.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldDeep),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("pending_verify_now_button")
+                            ) {
+                                Text("Hamarino izao")
+                            }
+                            TextButton(
+                                onClick = onOpenPendingFrais,
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("pending_see_all_button")
+                            ) {
+                                Text("Hijery rehetra", color = EmeraldDeep)
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -252,12 +391,12 @@ fun DashboardScreen(
                     ) {
                         Column {
                             Text(
-                                text = "Vaomiera anio",
+                                text = if (selectedDateKey == todayKey) "Vaomiera anio" else "Vaomiera (${formatDateKeyShort(selectedDateKey).take(5)})",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = Color.White.copy(alpha = 0.75f)
                             )
                             Text(
-                                text = formatAriary(balances.todayCommission, showSign = true),
+                                text = formatAriary(selectedDayCommission, showSign = true),
                                 style = MonoAmountMedium,
                                 color = AmberLight
                             )
@@ -270,64 +409,16 @@ fun DashboardScreen(
                         )
                         Column(horizontalAlignment = Alignment.End) {
                             Text(
-                                text = "Float rehetra",
+                                text = "Omaly vs Anio",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = Color.White.copy(alpha = 0.75f)
                             )
                             Text(
-                                text = formatAriary(balances.totalFloat),
+                                text = "Omaly: ${formatAriary(balances.yesterdayCommission)}",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = Color.White
                             )
                         }
-                    }
-                }
-            }
-        }
-
-        // Pending Frais Review Banner (Orange/Airtel Dépôt & Transfert)
-        if (balances.pendingFraisCount > 0) {
-            item {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable(onClick = onOpenPendingFrais)
-                        .testTag("pending_frais_banner")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.EditNote,
-                            contentDescription = "Mila ahitsy sarany",
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "${balances.pendingFraisCount} fifanakalozana mila ahitsy sarany",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSecondaryContainer
-                            )
-                            Text(
-                                text = "Orange / Airtel Dépôt & Afindra — tsindrio hanitsy",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.size(18.dp)
-                        )
                     }
                 }
             }

@@ -9,6 +9,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
@@ -410,7 +411,9 @@ class CashPointRepository(
                 )
             }
 
-            batch.commit().awaitOrQueueOffline(true)
+            withTimeoutOrNull(10_000L) {
+                batch.commit().await()
+            }
             Result.success(devicesToRevoke.map { it.deviceName })
         } catch (e: CancellationException) {
             throw e
@@ -464,17 +467,21 @@ class CashPointRepository(
         )
     }
 
-    fun observeCurrentDeviceSession(userId: String, deviceId: String): Flow<DeviceSession?> = flow {
+    fun observeCurrentDeviceSessionWithMetadata(
+        userId: String,
+        deviceId: String
+    ): Flow<Pair<DeviceSession?, Boolean>> = flow {
         val path = "users/$userId/devices/$deviceId"
         emitAll(
             devicesCol(userId).document(deviceId)
-                .snapshots()
+                .snapshots(MetadataChanges.INCLUDE)
                 .map { snap ->
-                    if (snap.exists()) {
+                    val session = if (snap.exists()) {
                         snap.toObject(DeviceSession::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                     } else {
                         null
                     }
+                    session to snap.metadata.isFromCache
                 }
                 .catch { error ->
                     logIfActiveUser(error, OperationType.GET, path, userId)
@@ -604,6 +611,45 @@ class CashPointRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, if (txId == null) OperationType.CREATE else OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun verifyTransactionFrais(
+        tx: CashTransaction,
+        frais: Long,
+        tariffConfig: TariffConfig,
+        deviceId: String,
+        isOnline: Boolean = true,
+    ): Result<Boolean> {
+        val uid = auth.currentUser?.uid
+        val path = "users/${uid ?: "unauthenticated"}/transactions/${tx.id}"
+        return try {
+            val activeUid = requireUserId()
+            val cleanFrais = frais.coerceIn(0L, 50_000_000L)
+            val internalProfit = TariffTables.computeInternalProfit(
+                operator = tx.parsedOperator,
+                txType = tx.parsedType,
+                amount = tx.amount,
+                commissionOrBonus = tx.commission,
+                frais = cleanFrais,
+                tariffConfig = tariffConfig,
+            ).coerceIn(-500_000_000L, 500_000_000L)
+            val updateMap = mapOf(
+                "frais" to cleanFrais,
+                "internalNetDelta" to internalProfit,
+                "internalSyncFlag" to SYNC_FLAG_FRAIS_VERIFIED,
+                "deviceId" to deviceId.take(80),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            val queued = transactionsCol(activeUid).document(tx.id)
+                .update(updateMap)
+                .awaitOrQueueOffline(isOnline)
+            Result.success(queued)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
     }

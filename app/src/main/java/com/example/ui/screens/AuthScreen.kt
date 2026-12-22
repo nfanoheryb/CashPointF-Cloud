@@ -648,6 +648,8 @@ fun UnlockAccountScreen(
 @Composable
 fun DeviceRevokedScreen(
     replacedByDeviceName: String,
+    isBusy: Boolean = false,
+    onReclaimDevice: (() -> Unit)? = null,
     onReturnToLogin: () -> Unit,
 ) {
     Box(
@@ -700,15 +702,41 @@ fun DeviceRevokedScreen(
                     textAlign = TextAlign.Center
                 )
 
+                if (onReclaimDevice != null) {
+                    Button(
+                        onClick = onReclaimDevice,
+                        enabled = !isBusy,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("device_revoked_reclaim_button")
+                    ) {
+                        if (isBusy) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Text("Avereno eto ity finday ity", style = MaterialTheme.typography.titleMedium)
+                        }
+                    }
+                }
+
                 OutlinedButton(
                     onClick = onReturnToLogin,
+                    enabled = !isBusy,
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp)
                         .testTag("device_revoked_login_button")
                 ) {
-                    Text("Miditra indray", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        if (onReclaimDevice != null) "Hivoaka / Hanova kaonty" else "Miditra indray",
+                        style = MaterialTheme.typography.titleMedium
+                    )
                 }
             }
         }
