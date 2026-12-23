@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -131,7 +132,7 @@ fun LedgerScreen(
 
     val allItems = (transactionsState as? UiState.Success)?.data ?: emptyList()
 
-    val filteredList = remember(allItems, searchQuery, selectedOperator, dateScope, customDateKey, typeFilter) {
+    val filteredList = remember(allItems, searchQuery, selectedOperator, dateScope, customDateKey, typeFilter, todayKey, yesterdayKey) {
         val q = searchQuery.trim().lowercase()
         allItems.filter { tx ->
             val matchesDate = when (dateScope) {
@@ -161,29 +162,28 @@ fun LedgerScreen(
         }
     }
 
-    val totalIn = remember(filteredList) {
-        filteredList.filter { tx ->
-            if (tx.isIncomingTransfer()) false else tx.parsedType.cashMultiplier > 0L
-        }.sumOf { it.amount }
+    val (totalIn, totalOut, totalComm, totalVolume) = remember(filteredList) {
+        var inSum = 0L
+        var outSum = 0L
+        var commSum = 0L
+        var volSum = 0L
+        for (tx in filteredList) {
+            val isCashIn = if (tx.isIncomingTransfer()) false else tx.parsedType.cashMultiplier > 0L
+            if (isCashIn) inSum += tx.amount else outSum += tx.amount
+            commSum += tx.effectiveProfit()
+            volSum += tx.amount
+        }
+        LedgerTotals(inSum, outSum, commSum, volSum)
     }
-    val totalOut = remember(filteredList) {
-        filteredList.filter { tx ->
-            if (tx.isIncomingTransfer()) true else tx.parsedType.cashMultiplier < 0L
-        }.sumOf { it.amount }
-    }
-    val totalComm = remember(filteredList) {
-        filteredList.sumOf { it.effectiveProfit() }
-    }
-    val totalVolume = remember(filteredList) {
-        filteredList.sumOf { it.amount }
-    }
+
+    val tableHScroll = rememberScrollState()
 
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 100.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(if (viewMode == LedgerViewMode.TABLE) 0.dp else 10.dp)
     ) {
         // Header with Paste SMS & CSV Export buttons
         item {
@@ -520,12 +520,27 @@ fun LedgerScreen(
                 if (filteredList.isEmpty()) {
                     item { EmptyTransactionsPlaceholder() }
                 } else if (viewMode == LedgerViewMode.TABLE) {
-                    item {
-                        TransactionsTableView(
-                            items = filteredList,
+                    item(key = "table_header") {
+                        Spacer(Modifier.size(8.dp))
+                        TableHeaderRow(hScroll = tableHScroll)
+                    }
+                    itemsIndexed(
+                        items = filteredList,
+                        key = { _, tx -> tx.id },
+                        contentType = { _, _ -> "table_row" }
+                    ) { idx, tx ->
+                        TableDataRow(
+                            index = idx,
+                            tx = tx,
+                            hScroll = tableHScroll,
+                            onClick = { onTransactionClick(tx) }
+                        )
+                    }
+                    item(key = "table_footer") {
+                        TableFooterRow(
+                            itemCount = filteredList.size,
                             totalVolume = totalVolume,
                             totalCommission = totalComm,
-                            onRowClick = onTransactionClick,
                         )
                     }
                 } else {
@@ -593,144 +608,166 @@ fun LedgerScreen(
     }
 }
 
+private data class LedgerTotals(
+    val totalIn: Long,
+    val totalOut: Long,
+    val totalComm: Long,
+    val totalVolume: Long,
+)
+
 @Composable
-private fun TransactionsTableView(
-    items: List<CashTransaction>,
-    totalVolume: Long,
-    totalCommission: Long,
-    onRowClick: (CashTransaction) -> Unit,
+private fun TableHeaderRow(
+    hScroll: androidx.compose.foundation.ScrollState,
 ) {
-    val hScroll = rememberScrollState()
     Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column {
-            Column(modifier = Modifier.horizontalScroll(hScroll)) {
-                // Header Row (clean Malagasy names, zero spreadsheet column letters)
-                Row(
-                    modifier = Modifier
-                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f))
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TableHeaderCell("Mpandraharaha", 102)
-                    TableHeaderCell("Karazany", 118)
-                    TableHeaderCell("ID (Ref)", 148)
-                    TableHeaderCell("Mpanjifa", 140)
-                    TableHeaderCell("Daty", 96)
-                    TableHeaderCell("Vola", 106)
-                    TableHeaderCell("Sarany", 84)
-                    TableHeaderCell("Tombony", 92)
-                    TableHeaderCell("Ambimbola", 110)
-                }
+        Row(
+            modifier = Modifier
+                .horizontalScroll(hScroll)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TableHeaderCell("Mpandraharaha", 102)
+            TableHeaderCell("Karazany", 118)
+            TableHeaderCell("ID (Ref)", 148)
+            TableHeaderCell("Mpanjifa", 140)
+            TableHeaderCell("Daty", 96)
+            TableHeaderCell("Vola", 106)
+            TableHeaderCell("Sarany", 84)
+            TableHeaderCell("Tombony", 92)
+            TableHeaderCell("Ambimbola", 110)
+        }
+    }
+}
 
-                items.forEachIndexed { idx, tx ->
-                    val (_, bg, textCol) = operatorStyle(tx.parsedOperator)
-                    val rowBg = if (idx % 2 == 0) {
-                        MaterialTheme.colorScheme.surface
-                    } else {
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
-                    }
-                    val typeColor = when (tx.parsedType) {
-                        TxType.DEPOT -> PositiveGreen
-                        TxType.RETRAIT -> Color(0xFFD97706)
-                        TxType.CREDIT -> Color(0xFF0284C7)
-                        TxType.JIRAMA -> Color(0xFF7C3AED)
-                        TxType.TRANSFERT -> if (tx.isIncomingTransfer()) Color(0xFF0F766E) else NegativeRed
-                    }
-                    val needsFrais = tx.needsFraisReview()
+@Composable
+private fun TableDataRow(
+    index: Int,
+    tx: CashTransaction,
+    hScroll: androidx.compose.foundation.ScrollState,
+    onClick: () -> Unit,
+) {
+    val (_, bg, textCol) = operatorStyle(tx.parsedOperator)
+    val rowBg = if (index % 2 == 0) {
+        MaterialTheme.colorScheme.surface
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+    }
+    val typeColor = when (tx.parsedType) {
+        TxType.DEPOT -> PositiveGreen
+        TxType.RETRAIT -> Color(0xFFD97706)
+        TxType.CREDIT -> Color(0xFF0284C7)
+        TxType.JIRAMA -> Color(0xFF7C3AED)
+        TxType.TRANSFERT -> if (tx.isIncomingTransfer()) Color(0xFF0F766E) else NegativeRed
+    }
+    val needsFrais = tx.needsFraisReview()
+    val profit = tx.effectiveProfit()
 
-                    Row(
-                        modifier = Modifier
-                            .background(rowBg)
-                            .clickable { onRowClick(tx) }
-                            .padding(horizontal = 12.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(modifier = Modifier.width(102.dp)) {
-                            Surface(shape = RoundedCornerShape(50.dp), color = bg) {
-                                Text(
-                                    text = tx.parsedOperator.label,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = textCol,
-                                    maxLines = 1,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
-                        Box(modifier = Modifier.width(118.dp)) {
-                            Surface(
-                                shape = RoundedCornerShape(50.dp),
-                                color = typeColor.copy(alpha = 0.14f)
-                            ) {
-                                Text(
-                                    text = tx.displayCategoryLabel(),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = typeColor,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
-                        TableBodyCell(tx.smsRef.orEmpty().ifBlank { "—" }, 148)
-                        TableBodyCell(tx.customerRef.ifBlank { "Mpanjifa" }, 140)
-                        TableBodyCell(
-                            listOfNotNull(tx.dateKey.takeLast(5), tx.smsTime?.takeIf(String::isNotBlank)).joinToString(" "),
-                            96
-                        )
-                        TableBodyCell(formatAriary(tx.amount), 106, bold = true)
-                        Box(modifier = Modifier.width(84.dp)) {
-                            if (needsFrais) {
-                                Text(
-                                    text = "Ahitsy",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = Color(0xFFB45309)
-                                )
-                            } else {
-                                Text(
-                                    text = formatAriary(tx.frais ?: 0L),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-                        TableBodyCell(formatAriary(tx.effectiveProfit(), showSign = tx.effectiveProfit() < 0L), 92)
-                        TableBodyCell(tx.balanceAfter?.let { formatAriary(it) } ?: "—", 110)
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.12f))
-                }
-            }
-
-            // Footer TOTALY row
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(rowBg)
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier
+                .horizontalScroll(hScroll)
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(modifier = Modifier.width(102.dp)) {
                 Text(
-                    text = "TOTALY (${items.size})",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface
+                    text = tx.parsedOperator.label,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = textCol,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50.dp))
+                        .background(bg)
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            }
+            Box(modifier = Modifier.width(118.dp)) {
+                Text(
+                    text = tx.displayCategoryLabel(),
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = typeColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50.dp))
+                        .background(typeColor.copy(alpha = 0.14f))
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
+            TableBodyCell(tx.smsRef.orEmpty().ifBlank { "—" }, 148)
+            TableBodyCell(tx.customerRef.ifBlank { "Mpanjifa" }, 140)
+            TableBodyCell(
+                listOfNotNull(tx.dateKey.takeLast(5), tx.smsTime?.takeIf(String::isNotBlank)).joinToString(" "),
+                96
+            )
+            TableBodyCell(formatAriary(tx.amount), 106, bold = true)
+            Box(modifier = Modifier.width(84.dp)) {
+                if (needsFrais) {
                     Text(
-                        text = formatAriary(totalVolume),
-                        style = MonoAmountSmall.copy(fontWeight = FontWeight.Bold),
+                        text = "Ahitsy",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = Color(0xFFB45309)
+                    )
+                } else {
+                    Text(
+                        text = formatAriary(tx.frais ?: 0L),
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    Text(
-                        text = formatAriary(totalCommission, showSign = true),
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = if (totalCommission >= 0L) PositiveGreen else NegativeRed
-                    )
                 }
+            }
+            TableBodyCell(formatAriary(profit, showSign = profit < 0L), 92)
+            TableBodyCell(tx.balanceAfter?.let { formatAriary(it) } ?: "—", 110)
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.12f))
+    }
+}
+
+@Composable
+private fun TableFooterRow(
+    itemCount: Int,
+    totalVolume: Long,
+    totalCommission: Long,
+) {
+    Surface(
+        shape = RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "TOTALY ($itemCount)",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = formatAriary(totalVolume),
+                    style = MonoAmountSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = formatAriary(totalCommission, showSign = true),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (totalCommission >= 0L) PositiveGreen else NegativeRed
+                )
             }
         }
     }

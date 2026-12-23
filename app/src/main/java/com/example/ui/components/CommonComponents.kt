@@ -65,8 +65,20 @@ private val spaceGroupingSymbols = DecimalFormatSymbols(Locale.US).apply {
     groupingSeparator = ' '
 }
 
+private val ariaryFormatter = object : ThreadLocal<DecimalFormat>() {
+    override fun initialValue(): DecimalFormat = DecimalFormat("#,##0", spaceGroupingSymbols)
+}
+
+private val shortTimeFormatter = object : ThreadLocal<SimpleDateFormat>() {
+    override fun initialValue(): SimpleDateFormat = SimpleDateFormat("HH:mm", Locale.US)
+}
+
+private val dateTimeFormatter = object : ThreadLocal<SimpleDateFormat>() {
+    override fun initialValue(): SimpleDateFormat = SimpleDateFormat("dd/MM HH:mm", Locale.US)
+}
+
 fun formatAriary(amount: Long, showSign: Boolean = false): String {
-    val formatter = DecimalFormat("#,##0", spaceGroupingSymbols)
+    val formatter = ariaryFormatter.get()!!
     val prefix = when {
         showSign && amount > 0L -> "+"
         amount < 0L -> "-"
@@ -77,12 +89,12 @@ fun formatAriary(amount: Long, showSign: Boolean = false): String {
 
 fun formatShortTime(ts: Timestamp?): String {
     val date = ts?.toDate() ?: return "--:--"
-    return SimpleDateFormat("HH:mm", Locale.US).format(date)
+    return shortTimeFormatter.get()!!.format(date)
 }
 
 fun formatDateTime(ts: Timestamp?): String {
     val date = ts?.toDate() ?: return "--"
-    return SimpleDateFormat("dd/MM HH:mm", Locale.US).format(date)
+    return dateTimeFormatter.get()!!.format(date)
 }
 
 fun operatorStyle(operator: CashOperator): Triple<Color, Color, Color> = when (operator) {

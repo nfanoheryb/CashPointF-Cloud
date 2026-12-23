@@ -56,7 +56,10 @@ object SmsParser {
         Regex("avec\\s+commis+ion\\s*(\\d+(?:[\\s.,]\\d+)*)\\s*Ar", RegexOption.IGNORE_CASE),
     )
 
-    private val fraisRegex = Regex("Frais\\s*:?\\s*(?:Ar\\s*)?(\\d+(?:[\\s.,]\\d+)*)\\s*(?:Ar)?(?=\\.|\\s|$)", RegexOption.IGNORE_CASE)
+    private val fraisRegex = Regex(
+        "Frais\\s*:?\\s*(?:Ar\\s*)?(\\d+(?:[\\s.,]\\d+)*)\\s*(?:Ar)?(?=\\.|,|;|:|\\s|$)",
+        RegexOption.IGNORE_CASE
+    )
 
     private val refPatterns = listOf(
         Regex("Trans\\s*ID\\s*:?\\s*([A-Za-z0-9._-]+)", RegexOption.IGNORE_CASE),
@@ -188,17 +191,66 @@ object SmsParser {
             .replace(diacriticsRegex, "")
     }
 
-    private fun parseAmount(raw: String?): Long {
-        if (raw.isNullOrBlank()) return 0L
-        val sb = StringBuilder(raw.length)
-        for (c in raw) {
-            when {
-                c in '0'..'9' -> sb.append(c)
-                c == '.' || c == ',' -> sb.append('.')
+    private fun normalizeSpaces(input: String): String {
+        var needsReplace = false
+        for (i in input.indices) {
+            val ch = input[i]
+            if (ch == '\n' || ch == '\r' || ch == '\t' ||
+                ch == '\u00A0' || ch == '\u202F' || ch == '\u2007' ||
+                ch == '\u2009' || ch == '\u200A' || ch == '\u2002' ||
+                ch == '\u2003' || ch == '\u200B' || ch == '\uFEFF'
+            ) {
+                needsReplace = true
+                break
             }
         }
-        if (sb.isEmpty()) return 0L
-        return sb.toString().toDoubleOrNull()?.roundToLong() ?: 0L
+        val normalized = if (!needsReplace) {
+            input
+        } else {
+            val sb = StringBuilder(input.length)
+            for (ch in input) {
+                when (ch) {
+                    '\u200B', '\uFEFF' -> Unit
+                    '\n', '\r', '\t', '\u00A0', '\u202F', '\u2007',
+                    '\u2009', '\u200A', '\u2002', '\u2003' -> sb.append(' ')
+                    else -> sb.append(ch)
+                }
+            }
+            sb.toString()
+        }
+        return normalized.replace(whitespaceRegex, " ").trim()
+    }
+
+    private fun parseAmount(raw: String?): Long {
+        if (raw.isNullOrBlank()) return 0L
+        // Remove all spaces (including Unicode spaces) and trailing punctuation
+        val compact = buildString(raw.length) {
+            for (c in raw) {
+                when {
+                    c in '0'..'9' || c == '.' || c == ',' -> append(c)
+                }
+            }
+        }.trimEnd('.', ',')
+        if (compact.isEmpty()) return 0L
+
+        // Distinguish decimal separators (e.g. "8.0", "153.0", "12,50") from
+        // thousands separators (e.g. "1.900", "1,000", "1.740.702")
+        val lastSepIdx = maxOf(compact.lastIndexOf('.'), compact.lastIndexOf(','))
+        if (lastSepIdx < 0) {
+            return compact.toLongOrNull() ?: 0L
+        }
+        val digitsAfterLastSep = compact.length - lastSepIdx - 1
+        val sepCount = compact.count { it == '.' || it == ',' }
+        val isDecimal = digitsAfterLastSep in 1..2
+        return if (isDecimal) {
+            val integerPart = compact.substring(0, lastSepIdx).filter(Char::isDigit)
+            val fractionPart = compact.substring(lastSepIdx + 1).filter(Char::isDigit)
+            "$integerPart.$fractionPart".toDoubleOrNull()?.roundToLong() ?: 0L
+        } else if (sepCount >= 1 && digitsAfterLastSep == 3) {
+            compact.filter(Char::isDigit).toLongOrNull() ?: 0L
+        } else {
+            compact.filter(Char::isDigit).toLongOrNull() ?: 0L
+        }
     }
 
     private fun parseNullableAmount(raw: String?): Long? {
@@ -292,7 +344,7 @@ object SmsParser {
         timestampMillis: Long = System.currentTimeMillis(),
     ): ParsedSmsTransaction? {
         if (!mightBeTransactionSms(sender, body)) return null
-        val cleanBody = body.replace('\n', ' ').replace(whitespaceRegex, " ").trim()
+        val cleanBody = normalizeSpaces(body)
         val norm = stripAccentsFast(cleanBody)
         val lower = norm.lowercase(Locale.ROOT)
         val senderLower = sender.lowercase(Locale.ROOT)

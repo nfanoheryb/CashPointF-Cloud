@@ -570,4 +570,63 @@ class SmsParserTest {
         assertTrue(com.example.data.LicenseManager.verifySignatureOnly(accountId, key))
         assertFalse(com.example.data.LicenseManager.verifySignatureOnly("CPF-BAD-0000", key))
     }
+
+    @Test
+    fun parseMvolaJeanFraisUnicodeSpacesAndSeparators() {
+        val variants = listOf(
+            "Vous avez credite jean (0348120511) de 325 000 Ar le 23/12/26 a 18:55. Bonus: 667 Ar. Solde : 1 200 000 Ar. Frais: 1 900 Ar. Ref: 13195814735.",
+            "Vous avez credite jean (0348120511) de 325\u00A0000 Ar le 23/12/26 a 18:55. Bonus: 667 Ar. Solde : 1\u00A0200\u00A0000 Ar. Frais: 1\u00A0900\u00A0Ar. Ref: 13195814735.",
+            "Vous avez credite jean (0348120511) de 325\u202F000 Ar le 23/12/26 a 18:55. Bonus: 667 Ar. Solde : 1\u202F200\u202F000 Ar. Frais: 1\u202F900\u202FAr. Ref: 13195814735.",
+            "Vous avez credite jean (0348120511) de 325.000 Ar le 23/12/26 a 18:55. Bonus: 667 Ar. Solde : 1.200.000 Ar. Frais: 1.900 Ar. Ref: 13195814735.",
+            "Vous avez credite jean (0348120511) de 325,000 Ar le 23/12/26 a 18:55. Bonus: 667 Ar. Solde : 1,200,000 Ar. Frais: 1,900 Ar. Ref: 13195814735.",
+            "Vous avez credite jean (0348120511) de 325 000 Ar le 23/12/26 a 18:55. Bonus: 667 Ar. Solde : 1 200 000 Ar. Frais: 1 900Ar. Ref: 13195814735.",
+            "Vous avez credite jean (0348120511) de 325 000 Ar le 23/12/26 a 18:55. Bonus: 667 Ar. Solde : 1 200 000 Ar. Frais: 1 900 Ar: Ref: 13195814735.",
+        )
+        for ((idx, sms) in variants.withIndex()) {
+            val parsed = SmsParser.parse("MVola", sms)
+            assertNotNull("Variant $idx failed to parse", parsed)
+            parsed!!
+            assertEquals("Variant $idx amount", 325_000L, parsed.amount)
+            assertEquals("Variant $idx bonus", 667L, parsed.commission)
+            assertEquals("Variant $idx frais", 1_900L, parsed.frais)
+            assertEquals("Variant $idx balance", 1_200_000L, parsed.balanceAfter)
+            assertEquals("Variant $idx ref", "13195814735", parsed.smsRef)
+        }
+
+        // Also check 1.000 dot-thousands vs 8.0 decimal
+        val dotThousand = SmsParser.parse(
+            "MVola",
+            "Vous avez credite KOTO (0341112233) de 92.900 Ar le 23/12/26 a 09:48. Bonus: 333 Ar. Solde : 1.643.461 Ar. Frais: 1.000 Ar. Ref: 13171680998."
+        )!!
+        assertEquals(92_900L, dotThousand.amount)
+        assertEquals(1_643_461L, dotThousand.balanceAfter)
+        assertEquals(1_000L, dotThousand.frais)
+    }
+
+    @Test
+    fun parseAndComputeBalances_1000SmsIsFast() {
+        val sample = "Vous avez credite jean (0348120511) de 325 000 Ar le 23/12/26 a 18:55. Bonus: 667 Ar. Solde : 1 200 000 Ar. Frais: 1 900 Ar. Ref: 13195814"
+        val start = System.nanoTime()
+        val txs = (1..1000).map { i ->
+            val p = SmsParser.parse("MVola", "$sample${i.toString().padStart(3, '0')}.")!!
+            com.example.data.CashTransaction(
+                id = "tx_$i",
+                dateKey = p.dateKey,
+                smsTime = p.smsTime,
+                operator = p.operator.name,
+                txType = p.txType.name,
+                customerRef = p.customerRef,
+                amount = p.amount,
+                commission = p.commission,
+                frais = p.frais,
+                balanceAfter = p.balanceAfter,
+                smsRef = p.smsRef,
+            )
+        }
+        val bal = com.example.data.computeBalances(null, txs, "2026-12-23")
+        val elapsedMs = (System.nanoTime() - start) / 1_000_000L
+        assertEquals(1000, bal.todayCount)
+        assertEquals(1_200_000L, bal.mvola)
+        assertTrue("Expected 1000 SMS parse+balance under 5000ms, got ${elapsedMs}ms", elapsedMs < 5000L)
+    }
 }

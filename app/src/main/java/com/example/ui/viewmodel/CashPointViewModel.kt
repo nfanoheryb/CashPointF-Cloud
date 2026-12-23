@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -110,7 +111,7 @@ class CashPointViewModel(
     val balances: StateFlow<WalletBalances> = combine(_account, _transactions) { acc, txState ->
         val list = if (txState is UiState.Success) txState.data else emptyList()
         computeBalances(acc, list)
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000L),
         initialValue = WalletBalances()
@@ -666,6 +667,44 @@ class CashPointViewModel(
             if (candidates.isEmpty()) return@launch
 
             val existingList = (_transactions.value as? UiState.Success)?.data ?: emptyList()
+
+            // Auto-repair any existing rows saved by older versions with truncated spaced frais (e.g. "1 900" -> "1")
+            if (scanInbox && inboxItems.isNotEmpty() && existingList.isNotEmpty()) {
+                val inboxByRef = HashMap<String, ParsedSmsTransaction>(inboxItems.size)
+                for (sms in inboxItems) {
+                    val r = sms.smsRef.trim().uppercase()
+                    if (r.isNotEmpty() && sms.frais >= 100L) {
+                        inboxByRef[r] = sms
+                    }
+                }
+                if (inboxByRef.isNotEmpty()) {
+                    val repairs = existingList.mapNotNull { tx ->
+                        val curFrais = tx.frais ?: 0L
+                        val refUpper = tx.smsRef.orEmpty().trim().uppercase()
+                        if (curFrais in 1L..99L && refUpper.isNotEmpty()) {
+                            val matched = inboxByRef[refUpper]
+                            if (matched != null && matched.frais >= 100L &&
+                                matched.frais.toString().startsWith(curFrais.toString())
+                            ) {
+                                tx to matched.frais
+                            } else null
+                        } else null
+                    }
+                    if (repairs.isNotEmpty()) {
+                        repository.batchRepairFrais(
+                            repairs = repairs,
+                            tariffConfig = _tariffConfig.value,
+                            deviceId = currentDeviceId,
+                            isOnline = _isOnline.value,
+                        ).onSuccess { fixed ->
+                            if (fixed > 0) {
+                                _feedbackMessage.value = "Sarany diso taloha $fixed nahitsy ho azy!"
+                            }
+                        }
+                    }
+                }
+            }
+
             val existingRefs = existingList
                 .mapNotNull { it.smsRef?.trim()?.uppercase()?.takeIf(String::isNotEmpty) }
                 .toHashSet()

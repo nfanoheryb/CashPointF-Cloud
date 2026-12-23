@@ -706,6 +706,51 @@ class CashPointRepository(
         }
     }
 
+    suspend fun batchRepairFrais(
+        repairs: List<Pair<CashTransaction, Long>>,
+        tariffConfig: TariffConfig,
+        deviceId: String,
+        isOnline: Boolean = true,
+    ): Result<Int> {
+        val uid = auth.currentUser?.uid
+        val path = "users/${uid ?: "unauthenticated"}/transactions"
+        if (repairs.isEmpty()) return Result.success(0)
+        return try {
+            val activeUid = requireUserId()
+            var count = 0
+            for (chunk in repairs.chunked(400)) {
+                val batch = db.batch()
+                for ((tx, fixedFrais) in chunk) {
+                    val cleanFrais = fixedFrais.coerceIn(0L, 50_000_000L)
+                    val internalProfit = TariffTables.computeInternalProfit(
+                        operator = tx.parsedOperator,
+                        txType = tx.parsedType,
+                        amount = tx.amount,
+                        commissionOrBonus = tx.commission,
+                        frais = cleanFrais,
+                        tariffConfig = tariffConfig,
+                        applyFeeTable = cleanFrais > 0L,
+                    ).coerceIn(-500_000_000L, 500_000_000L)
+                    val updateMap = mapOf(
+                        "frais" to cleanFrais,
+                        "internalNetDelta" to internalProfit,
+                        "deviceId" to deviceId.take(80),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                    batch.update(transactionsCol(activeUid).document(tx.id), updateMap)
+                    count++
+                }
+                batch.commit().awaitOrQueueOffline(isOnline)
+            }
+            Result.success(count)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun importParsedSmsTransactions(
         items: List<ParsedSmsTransaction>,
         accountId: String,
