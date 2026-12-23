@@ -187,27 +187,49 @@ service cloud.firestore {
       allow delete: if isOwner(userId) && isValidId(dateKey);
     }
 
-    // --- Editable Tariff Tables (Send/Withdraw & JIRAMA) ---
+    function isValidLicense(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.accountId is string && data.accountId.size() >= 4 && data.accountId.size() <= 24 &&
+        data.licenseKey is string && data.licenseKey.size() >= 10 && data.licenseKey.size() <= 64 &&
+        data.planCode in ['1M', '3M', '1Y', 'LT'] &&
+        data.planLabel is string && data.planLabel.size() >= 2 && data.planLabel.size() <= 40 &&
+        (data.activatedAtMs is int || data.activatedAtMs is float) && data.activatedAtMs >= 0 &&
+        (data.expiresAtMs is int || data.expiresAtMs is float) && data.expiresAtMs >= 0 &&
+        data.permanent is bool &&
+        isValidTimestampNowOrPast(data.updatedAt);
+    }
+
+    // --- Editable Tariff Tables & Gmail-linked License ---
     match /users/{userId}/settings/{docId} {
       allow get: if isOwner(userId) && isValidId(docId);
       allow list: if isOwner(userId);
 
-      allow create: if isOwner(userId) &&
-        docId == 'tariffs' &&
-        incoming().keys().hasAll(['userId', 'sendWithdrawTiers', 'jiramaTiers', 'updatedAt']) &&
-        incoming().keys().hasOnly(['userId', 'sendWithdrawTiers', 'jiramaTiers', 'updatedAt']) &&
-        incoming().userId == userId &&
-        incoming().sendWithdrawTiers is list && incoming().sendWithdrawTiers.size() <= 50 &&
-        incoming().jiramaTiers is list && incoming().jiramaTiers.size() <= 50 &&
-        isValidTimestampNowOrPast(incoming().updatedAt);
+      allow create: if isOwner(userId) && (
+        (docId == 'tariffs' &&
+          incoming().keys().hasAll(['userId', 'sendWithdrawTiers', 'jiramaTiers', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'sendWithdrawTiers', 'jiramaTiers', 'updatedAt']) &&
+          incoming().userId == userId &&
+          incoming().sendWithdrawTiers is list && incoming().sendWithdrawTiers.size() <= 50 &&
+          incoming().jiramaTiers is list && incoming().jiramaTiers.size() <= 50 &&
+          isValidTimestampNowOrPast(incoming().updatedAt)) ||
+        (docId == 'license' &&
+          incoming().keys().hasAll(['userId', 'accountId', 'licenseKey', 'planCode', 'planLabel', 'activatedAtMs', 'expiresAtMs', 'permanent', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'accountId', 'licenseKey', 'planCode', 'planLabel', 'activatedAtMs', 'expiresAtMs', 'permanent', 'updatedAt']) &&
+          isValidLicense(incoming(), userId))
+      );
 
-      allow update: if isOwner(userId) &&
-        docId == 'tariffs' &&
-        incoming().keys().hasOnly(['userId', 'sendWithdrawTiers', 'jiramaTiers', 'updatedAt']) &&
-        incoming().userId == existing().userId &&
-        incoming().sendWithdrawTiers is list && incoming().sendWithdrawTiers.size() <= 50 &&
-        incoming().jiramaTiers is list && incoming().jiramaTiers.size() <= 50 &&
-        isValidTimestampNowOrPast(incoming().updatedAt);
+      allow update: if isOwner(userId) && (
+        (docId == 'tariffs' &&
+          incoming().keys().hasOnly(['userId', 'sendWithdrawTiers', 'jiramaTiers', 'updatedAt']) &&
+          incoming().userId == existing().userId &&
+          incoming().sendWithdrawTiers is list && incoming().sendWithdrawTiers.size() <= 50 &&
+          incoming().jiramaTiers is list && incoming().jiramaTiers.size() <= 50 &&
+          isValidTimestampNowOrPast(incoming().updatedAt)) ||
+        (docId == 'license' &&
+          incoming().keys().hasOnly(['userId', 'accountId', 'licenseKey', 'planCode', 'planLabel', 'activatedAtMs', 'expiresAtMs', 'permanent', 'updatedAt']) &&
+          incoming().userId == existing().userId &&
+          isValidLicense(incoming(), userId))
+      );
 
       allow delete: if isOwner(userId) && isValidId(docId);
     }

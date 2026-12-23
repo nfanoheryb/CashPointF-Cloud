@@ -102,7 +102,7 @@ object TariffTables {
         commissionOrBonus: Long,
         frais: Long,
         tariffConfig: TariffConfig = defaultConfig(),
-        applyFeeTable: Boolean = (operator == CashOperator.MVOLA || frais > 0L),
+        applyFeeTable: Boolean = (frais > 0L),
     ): Long = when {
         txType == TxType.JIRAMA -> {
             val tier = findJiramaTier(amount, tariffConfig.jiramaTiers)

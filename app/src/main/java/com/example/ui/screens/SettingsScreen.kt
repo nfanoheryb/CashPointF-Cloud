@@ -73,10 +73,13 @@ import com.example.data.AppLockStore
 import com.example.data.CashTransaction
 import com.example.data.DeviceSession
 import com.example.data.ExportUtils
+import com.example.data.LicenseRecord
 import com.example.data.TariffConfig
 import com.example.data.UiState
 import com.example.data.UserAccount
 import com.example.data.todayDateKey
+import com.example.ui.components.LicenseKeyDialog
+import com.example.ui.components.LicenseSettingsCard
 import com.example.ui.components.formatDateTime
 import com.example.ui.theme.EmeraldDeep
 import com.example.ui.theme.MonoIdStyle
@@ -95,8 +98,10 @@ fun SettingsScreen(
     activeDevicesState: UiState<List<DeviceSession>>,
     transactions: List<CashTransaction>,
     tariffConfig: TariffConfig,
+    licenseRecord: LicenseRecord?,
     isBusy: Boolean,
     onCopyIdNotice: (String) -> Unit,
+    onActivateLicense: (rawKeyOrLink: String, onResult: (Result<LicenseRecord>) -> Unit) -> Unit,
     onUpdateShopAndOpenings: (
         shopName: String,
         openingCash: Long,
@@ -121,6 +126,7 @@ fun SettingsScreen(
     var showPasswordDialog by remember { mutableStateOf(false) }
     var showPinSetupDialog by remember { mutableStateOf(false) }
     var showDisablePinDialog by remember { mutableStateOf(false) }
+    var showLicenseDialog by remember { mutableStateOf(false) }
     var generatedRecoveryCode by remember { mutableStateOf<String?>(null) }
 
     val devicesList = (activeDevicesState as? UiState.Success)?.data ?: emptyList()
@@ -376,6 +382,17 @@ fun SettingsScreen(
                     )
                 }
             }
+        }
+
+        // Gmail-linked License Card ("Lisansa & Hidiny Offline")
+        item {
+            LicenseSettingsCard(
+                accountId = account?.accountId.orEmpty(),
+                gmail = account?.gmail.orEmpty(),
+                licenseRecord = licenseRecord,
+                onOpenLicenseDialog = { showLicenseDialog = true },
+                onNotice = onCopyIdNotice,
+            )
         }
 
         // Tools Card (SMS & Tariff Tables)
@@ -1028,6 +1045,17 @@ fun SettingsScreen(
                     Text("Voatahiry")
                 }
             }
+        )
+    }
+
+    if (showLicenseDialog) {
+        LicenseKeyDialog(
+            accountId = account?.accountId.orEmpty(),
+            gmail = account?.gmail.orEmpty(),
+            isBusy = isBusy,
+            onActivate = onActivateLicense,
+            onNotice = onCopyIdNotice,
+            onDismiss = { showLicenseDialog = false },
         )
     }
 }

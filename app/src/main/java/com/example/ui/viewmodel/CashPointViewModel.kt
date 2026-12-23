@@ -12,6 +12,9 @@ import com.example.data.CashPointRepository
 import com.example.data.CashTransaction
 import com.example.data.DailyClosing
 import com.example.data.DeviceSession
+import com.example.data.LicenseManager
+import com.example.data.LicenseRecord
+import com.example.data.LicenseStore
 import com.example.data.OfflineCacheStore
 import com.example.data.ParsedSmsTransaction
 import com.example.data.PasswordHasher
@@ -85,8 +88,13 @@ class CashPointViewModel(
     private val _closings = MutableStateFlow<UiState<List<DailyClosing>>>(UiState.Loading)
     val closings: StateFlow<UiState<List<DailyClosing>>> = _closings.asStateFlow()
 
+    private val licenseStore = LicenseStore(appContext.applicationContext)
+
     private val _tariffConfig = MutableStateFlow(TariffTables.defaultConfig())
     val tariffConfig: StateFlow<TariffConfig> = _tariffConfig.asStateFlow()
+
+    private val _licenseRecord = MutableStateFlow(licenseStore.load(currentUserId))
+    val licenseRecord: StateFlow<LicenseRecord?> = _licenseRecord.asStateFlow()
 
     val balances: StateFlow<WalletBalances> = combine(_account, _transactions) { acc, txState ->
         val list = if (txState is UiState.Success) txState.data else emptyList()
@@ -429,6 +437,28 @@ class CashPointViewModel(
                 }
                 .collect { config -> _tariffConfig.value = config }
         }
+
+        // 7. Gmail-linked license stream (auto-syncs across both phones + offline cache)
+        dataJobs += viewModelScope.launch {
+            repository.observeLicense(currentUserId)
+                .catch { error ->
+                    if (isPureCancellation(error)) throw error
+                    Log.w("CashPointVM", "License observer error", unwrapFirestoreError(error))
+                }
+                .collect { cloudLicense ->
+                    if (cloudLicense != null) {
+                        val validCheck = LicenseManager.verifyAndBuildRecord(
+                            userId = currentUserId,
+                            accountId = cloudLicense.accountId,
+                            rawInput = cloudLicense.licenseKey,
+                        )
+                        if (validCheck.isSuccess || cloudLicense.licenseKey.isNotBlank()) {
+                            licenseStore.save(currentUserId, cloudLicense)
+                            _licenseRecord.value = cloudLicense
+                        }
+                    }
+                }
+        }
     }
 
     fun stopLiveObservers() {
@@ -713,6 +743,49 @@ class CashPointViewModel(
 
     fun resetTariffConfig(onDone: () -> Unit = {}) {
         saveTariffConfig(TariffTables.defaultConfig(), onDone)
+    }
+
+    fun activateLicenseKey(
+        rawKeyOrLink: String,
+        onResult: (Result<LicenseRecord>) -> Unit = {},
+    ) {
+        val accId = _account.value?.accountId.orEmpty()
+        viewModelScope.launch {
+            _isBusy.value = true
+            val verified = withContext(Dispatchers.Default) {
+                LicenseManager.verifyAndBuildRecord(
+                    userId = currentUserId,
+                    accountId = accId,
+                    rawInput = rawKeyOrLink,
+                )
+            }
+            verified.fold(
+                onSuccess = { record ->
+                    licenseStore.save(currentUserId, record)
+                    _licenseRecord.value = record
+                    val saveRes = repository.saveLicense(record, isOnline = _isOnline.value)
+                    _isBusy.value = false
+                    saveRes.fold(
+                        onSuccess = { queuedOffline ->
+                            _feedbackMessage.value = if (queuedOffline) {
+                                "Lisansa mavitrika (offline) — halefa ao amin'ny Gmail rehefa misy data!"
+                            } else {
+                                "Lisansa mavitrika ary voatahiry ao amin'ny Gmail (${record.planLabel})!"
+                            }
+                        },
+                        onFailure = {
+                            _feedbackMessage.value =
+                                "Lisansa mavitrika eto amin'ny finday (${record.planLabel})."
+                        }
+                    )
+                    onResult(Result.success(record))
+                },
+                onFailure = { err ->
+                    _isBusy.value = false
+                    onResult(Result.failure(err))
+                }
+            )
+        }
     }
 
     fun verifyTransactionFrais(

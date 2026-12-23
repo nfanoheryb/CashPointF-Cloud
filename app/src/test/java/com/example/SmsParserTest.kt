@@ -405,4 +405,115 @@ class SmsParserTest {
         val report = com.example.data.computePeriodReport(txs, "2026-12-22", com.example.data.ReportPeriod.DAY)
         assertEquals(2_100L, report.totalCommission)
     }
+
+    @Test
+    fun verifyMvolaRow55WithFraisAndRow56WithoutFrais() {
+        // Row 55 from user's Excel screenshot ("Sms Mvola 1"): HAS Frais: 70 Ar -> apply tariff table
+        val row55 = "Vous avez credite Tsiory A (0386364757) de 3 150 Ar le 04/08/26 a 15:18. Bonus: 67 Ar. Solde : 3 0 274 Ar. Frais: 70 Ar. Ref: 4871053382"
+        val parsed55 = SmsParser.parse("MVola", row55)
+        assertNotNull(parsed55)
+        parsed55!!
+        assertEquals(3_150L, parsed55.amount)
+        assertEquals(67L, parsed55.commission)
+        assertEquals(70L, parsed55.frais)
+        assertEquals(30_274L, parsed55.balanceAfter)
+        assertEquals("4871053382", parsed55.smsRef)
+        // Tier 1000..5150: 500 - 150 - 70 + 67 = 347 Ar
+        val profit55 = TariffTables.computeInternalProfit(
+            parsed55.operator, parsed55.txType, parsed55.amount, parsed55.commission, parsed55.frais
+        )
+        assertEquals(347L, profit55)
+
+        // Row 56 from user's Excel screenshot ("Sms Mvola 1"): NO Frais -> Bonus ONLY (no tariff table!)
+        val row56 = "Vous avez credite Estelle (0383456967) de 40 000 Ar le 21/12/26 a 16:21. Bonus:292 Ar. Solde : 1 0186 Ar. Ref: 13078047248"
+        val parsed56 = SmsParser.parse("MVola", row56)
+        assertNotNull(parsed56)
+        parsed56!!
+        assertEquals(40_000L, parsed56.amount)
+        assertEquals(292L, parsed56.commission)
+        assertEquals(0L, parsed56.frais)
+        assertEquals(10_186L, parsed56.balanceAfter)
+        assertEquals("13078047248", parsed56.smsRef)
+        val profit56 = TariffTables.computeInternalProfit(
+            parsed56.operator, parsed56.txType, parsed56.amount, parsed56.commission, parsed56.frais
+        )
+        assertEquals(292L, profit56)
+
+        // Legacy cached MVola Dépôt row without frais should also use bonus only via effectiveProfit()
+        val legacyMvolaNoFrais = com.example.data.CashTransaction(
+            id = "mv56",
+            dateKey = "2026-12-21",
+            operator = CashOperator.MVOLA.name,
+            txType = TxType.DEPOT.name,
+            amount = 40_000L,
+            commission = 292L,
+            frais = 0L,
+            internalNetDelta = 1_592L,
+        )
+        assertEquals(292L, com.example.data.computeBalances(null, listOf(legacyMvolaNoFrais), "2026-12-21").totalCommission)
+    }
+
+    @Test
+    fun verifyTotalFloatIsSumOfThreeMobileMoneyBalances() {
+        val acc = com.example.data.UserAccount(openingCash = 0L, openingMvola = 0L, openingOrange = 0L, openingAirtel = 0L)
+        val txs = listOf(
+            com.example.data.CashTransaction(
+                id = "1",
+                dateKey = "2026-12-23",
+                operator = CashOperator.MVOLA.name,
+                txType = TxType.RETRAIT.name,
+                amount = 2_800_000L,
+                balanceAfter = 1_643_461L,
+            ),
+            com.example.data.CashTransaction(
+                id = "2",
+                dateKey = "2026-12-23",
+                operator = CashOperator.ORANGE.name,
+                txType = TxType.DEPOT.name,
+                amount = 10_000L,
+                balanceAfter = 500_000L,
+            ),
+            com.example.data.CashTransaction(
+                id = "3",
+                dateKey = "2026-12-23",
+                operator = CashOperator.AIRTEL.name,
+                txType = TxType.DEPOT.name,
+                amount = 5_000L,
+                balanceAfter = 250_000L,
+            ),
+        )
+        val bal = com.example.data.computeBalances(acc, txs, "2026-12-23")
+        // Cash is negative (-2 785 000 Ar), but totalFloat is strictly MVola + Orange + Airtel
+        assertEquals(-2_785_000L, bal.cash)
+        assertEquals(2_393_461L, bal.totalFloat)
+    }
+
+    @Test
+    fun verifyLicenseManagerKeyExtractionAndSignature() {
+        val accountId = "CPF-9RSN-CS7N"
+        val sig = com.example.data.LicenseManager.computeExpectedSignature(accountId, "1M", "20270112")
+        val key = "CPF1-1M-20270112-$sig"
+        val wrappedLink = "https://cashpointf.example/activate?key=$key"
+
+        assertEquals(key, com.example.data.LicenseManager.extractLicenseKey(wrappedLink))
+
+        val nowMs = 1_797_000_000_000L // ~Dec 2026
+        val valid = com.example.data.LicenseManager.verifyAndBuildRecord("uid1", accountId, wrappedLink, nowMs)
+        assertTrue(valid.isSuccess)
+        val rec = valid.getOrThrow()
+        assertEquals("1M", rec.planCode)
+        assertFalse(rec.permanent)
+        assertTrue(com.example.data.LicenseManager.computeStatus(rec, nowMs) is com.example.data.LicenseStatus.Active)
+
+        // Wrong account ID must fail signature check
+        val wrongAccount = com.example.data.LicenseManager.verifyAndBuildRecord("uid1", "CPF-OTHER-1234", key, nowMs)
+        assertTrue(wrongAccount.isFailure)
+
+        // Lifetime license
+        val permSig = com.example.data.LicenseManager.computeExpectedSignature(accountId, "LT", "PERM")
+        val permKey = "CPF1-LT-PERM-$permSig"
+        val permRes = com.example.data.LicenseManager.verifyAndBuildRecord("uid1", accountId, permKey, nowMs)
+        assertTrue(permRes.isSuccess)
+        assertTrue(permRes.getOrThrow().permanent)
+    }
 }

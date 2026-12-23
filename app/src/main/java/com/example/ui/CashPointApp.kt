@@ -94,6 +94,7 @@ fun AuthenticatedCashPointApp(
     val activeDevicesState by viewModel.activeDevices.collectAsStateWithLifecycle()
     val closingsState by viewModel.closings.collectAsStateWithLifecycle()
     val tariffConfig by viewModel.tariffConfig.collectAsStateWithLifecycle()
+    val licenseRecord by viewModel.licenseRecord.collectAsStateWithLifecycle()
     val balances by viewModel.balances.collectAsStateWithLifecycle()
     val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
 
@@ -319,8 +320,10 @@ fun AuthenticatedCashPointApp(
                                     activeDevicesState = activeDevicesState,
                                     transactions = existingTxList,
                                     tariffConfig = tariffConfig,
+                                    licenseRecord = licenseRecord,
                                     isBusy = isBusy,
                                     onCopyIdNotice = { msg -> viewModel.showFeedback(msg) },
+                                    onActivateLicense = viewModel::activateLicenseKey,
                                     onUpdateShopAndOpenings = viewModel::updateShopAndOpenings,
                                     onChangePassword = viewModel::changePassword,
                                     onDisconnectOtherDevice = viewModel::disconnectOtherDevice,

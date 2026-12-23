@@ -66,6 +66,56 @@ class CashPointRepository(
     private fun tariffsDocRef(uid: String) =
         db.collection("users").document(uid).collection("settings").document("tariffs")
 
+    private fun licenseDocRef(uid: String) =
+        db.collection("users").document(uid).collection("settings").document("license")
+
+    // --- Gmail-linked License (Cloud-Synced across both phones + offline cached) ---
+
+    fun observeLicense(userId: String): Flow<LicenseRecord?> = flow {
+        val path = "users/$userId/settings/license"
+        emitAll(
+            licenseDocRef(userId)
+                .snapshots()
+                .map { snap ->
+                    if (!snap.exists()) {
+                        null
+                    } else {
+                        snap.toObject(LicenseRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    }
+                }
+                .catch { error ->
+                    logIfActiveUser(error, OperationType.GET, path, userId)
+                    emit(null)
+                }
+        )
+    }
+
+    suspend fun saveLicense(record: LicenseRecord, isOnline: Boolean = true): Result<Boolean> {
+        val uid = auth.currentUser?.uid
+        val path = "users/${uid ?: "unauthenticated"}/settings/license"
+        return try {
+            val activeUid = requireUserId()
+            val payload = mapOf(
+                "userId" to activeUid,
+                "accountId" to LicenseManager.normalizeAccountId(record.accountId).take(24),
+                "licenseKey" to record.licenseKey.trim().uppercase().take(64),
+                "planCode" to record.planCode.trim().uppercase().take(4),
+                "planLabel" to record.planLabel.trim().take(40),
+                "activatedAtMs" to record.activatedAtMs.coerceAtLeast(0L),
+                "expiresAtMs" to record.expiresAtMs.coerceAtLeast(0L),
+                "permanent" to record.permanent,
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            val queued = licenseDocRef(activeUid).set(payload).awaitOrQueueOffline(isOnline)
+            Result.success(queued)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
     // --- Editable Tariff Tables (Cloud-Synced across both phones) ---
 
     fun observeTariffs(userId: String): Flow<TariffConfig> = flow {
@@ -627,7 +677,7 @@ class CashPointRepository(
         return try {
             val activeUid = requireUserId()
             val cleanFrais = frais.coerceIn(0L, 50_000_000L)
-            val applyTable = cleanFrais > 0L || tx.parsedOperator == CashOperator.MVOLA
+            val applyTable = cleanFrais > 0L
             val internalProfit = TariffTables.computeInternalProfit(
                 operator = tx.parsedOperator,
                 txType = tx.parsedType,

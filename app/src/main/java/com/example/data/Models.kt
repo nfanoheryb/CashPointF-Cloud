@@ -191,16 +191,11 @@ fun CashTransaction.needsFraisReview(): Boolean {
 
 /**
  * Effective profit ("Tombony") for a transaction:
- * - For verified/computed transactions, uses internalNetDelta (which includes tariff fees & Vola miala).
- * - For Airtel/Orange Dépôt with Tsisy (0 Ar), the tariff table is NOT applied so only Bonus counts.
+ * - For dépôt with frais > 0 (MVola, Orange, Airtel), uses internalNetDelta (tariff table formula).
+ * - For dépôt without frais (0 Ar / Tsisy), the tariff table is NOT applied so only Bonus counts.
  */
 fun CashTransaction.effectiveProfit(): Long {
-    val op = parsedOperator
-    val type = parsedType
-    if (type == TxType.DEPOT &&
-        (op == CashOperator.ORANGE || op == CashOperator.AIRTEL) &&
-        (frais ?: 0L) == 0L
-    ) {
+    if (parsedType == TxType.DEPOT && (frais ?: 0L) == 0L) {
         return commission
     }
     return internalNetDelta ?: commission

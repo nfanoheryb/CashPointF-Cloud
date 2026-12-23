@@ -338,17 +338,15 @@ fun DashboardScreen(
                     ) {
                         Column {
                             Text(
-                                text = "TOTAL SOLDE (CAISSE + FLOAT)",
+                                text = "SOLDE AMBINY (IZY TELO)",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = Color.White.copy(alpha = 0.85f)
                             )
-                            if (hasSmsFloat) {
-                                Text(
-                                    text = "Float avy amin'ny SMS farany",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = AmberLight.copy(alpha = 0.9f)
-                                )
-                            }
+                            Text(
+                                text = if (hasSmsFloat) "MVola + Orange + Airtel · SMS farany" else "MVola + Orange + Airtel",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AmberLight.copy(alpha = 0.9f)
+                            )
                         }
                         Surface(
                             shape = RoundedCornerShape(50.dp),
@@ -375,7 +373,7 @@ fun DashboardScreen(
                     }
 
                     Text(
-                        text = formatAriary(balances.totalBalance),
+                        text = formatAriary(balances.totalFloat),
                         style = MonoAmountLarge,
                         color = Color.White,
                         maxLines = 1
@@ -491,7 +489,7 @@ fun DashboardScreen(
                             .testTag("toggle_category_scope")
                     ) {
                         Text(
-                            text = if (showTodayCategories) "Anio · Ovaovy" else "Rehetra · Ovaovy",
+                            text = if (showTodayCategories) "Anio · Ovay" else "Rehetra · Ovay",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
