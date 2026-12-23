@@ -44,19 +44,19 @@ object SmsParser {
     private val transIdDateRegex = Regex("[A-Z]{2}(\\d{2})(\\d{2})(\\d{2})\\.")
 
     private val balancePatterns = listOf(
-        Regex("(?:Nouveau\\s+)?[Ss]olde\\s*(?:MVola)?\\s*(?:est)?\\s*:?\\s*(?:Ar\\s*)?([\\d\\s.,]+?)\\s*(?:Ar)?(?=\\.|\\s*(?:Trans|Ref|ID|Id|Frais|Orange|Vous|$))", RegexOption.IGNORE_CASE),
-        Regex("Votre\\s+solde\\s+est\\s*:?\\s*Ar\\s*([\\d\\s.,]+)", RegexOption.IGNORE_CASE),
-        Regex("Solde\\s*:?\\s*Ar\\s*([\\d\\s.,]+)", RegexOption.IGNORE_CASE),
-        Regex("Solde\\s*:?\\s*([\\d][\\d\\s.,]*)\\s*Ar", RegexOption.IGNORE_CASE),
+        Regex("(?:Nouveau\\s+)?[Ss]olde\\s*(?:MVola)?\\s*(?:est)?\\s*:?\\s*(?:Ar\\s*)?(\\d+(?:[\\s.,]\\d+)*)\\s*(?:Ar)?(?=\\.|\\s*(?:Trans|Ref|ID|Id|Frais|Orange|Vous|$))", RegexOption.IGNORE_CASE),
+        Regex("Votre\\s+solde\\s+est\\s*:?\\s*Ar\\s*(\\d+(?:[\\s.,]\\d+)*)", RegexOption.IGNORE_CASE),
+        Regex("Solde\\s*:?\\s*Ar\\s*(\\d+(?:[\\s.,]\\d+)*)", RegexOption.IGNORE_CASE),
+        Regex("Solde\\s*:?\\s*(\\d+(?:[\\s.,]\\d+)*)\\s*Ar", RegexOption.IGNORE_CASE),
     )
 
     private val bonusPatterns = listOf(
-        Regex("Commis+ion\\s*:?\\s*(?:Ar\\s*)?([\\d\\s.,]+?)\\s*(?:Ar)?(?=\\.|\\s|$)", RegexOption.IGNORE_CASE),
-        Regex("Bonus\\s*:?\\s*([\\d\\s.,]+?)\\s*Ar", RegexOption.IGNORE_CASE),
-        Regex("avec\\s+commis+ion\\s*([\\d\\s.,]+?)\\s*Ar", RegexOption.IGNORE_CASE),
+        Regex("Commis+ion\\s*:?\\s*(?:Ar\\s*)?(\\d+(?:[\\s.,]\\d+)*)\\s*(?:Ar)?(?=\\.|\\s|$)", RegexOption.IGNORE_CASE),
+        Regex("Bonus\\s*:?\\s*(\\d+(?:[\\s.,]\\d+)*)\\s*Ar", RegexOption.IGNORE_CASE),
+        Regex("avec\\s+commis+ion\\s*(\\d+(?:[\\s.,]\\d+)*)\\s*Ar", RegexOption.IGNORE_CASE),
     )
 
-    private val fraisRegex = Regex("Frais\\s*:?\\s*(?:Ar\\s*)?([\\d\\s.,]+?)\\s*(?:Ar)?(?=\\.|\\s|$)", RegexOption.IGNORE_CASE)
+    private val fraisRegex = Regex("Frais\\s*:?\\s*(?:Ar\\s*)?(\\d+(?:[\\s.,]\\d+)*)\\s*(?:Ar)?(?=\\.|\\s|$)", RegexOption.IGNORE_CASE)
 
     private val refPatterns = listOf(
         Regex("Trans\\s*ID\\s*:?\\s*([A-Za-z0-9._-]+)", RegexOption.IGNORE_CASE),

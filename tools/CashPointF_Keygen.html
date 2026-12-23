@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="mg">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CashPointF Keygen (Admin)</title>
+  <style>
+    :root { --bg:#f4f7f5; --card:#fff; --em:#065f46; --em2:#047857; --txt:#0f172a; --mut:#475569; --bdr:#cbd5e1; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin:0; background:var(--bg); color:var(--txt); padding:16px; display:flex; justify-content:center; }
+    .app { width:100%; max-width:460px; background:var(--card); border-radius:22px; padding:20px; box-shadow:0 8px 30px rgba(6,95,70,.10); border:1px solid #e2e8f0; }
+    h1 { margin:0 0 4px; font-size:1.35rem; color:var(--em); }
+    p.sub { margin:0 0 16px; font-size:.86rem; color:var(--mut); }
+    label { display:block; font-size:.82rem; font-weight:600; margin:12px 0 6px; color:var(--mut); }
+    input { width:100%; padding:13px 14px; font-size:1rem; border-radius:14px; border:1.5px solid var(--bdr); text-transform:uppercase; font-family: ui-monospace, monospace; }
+    input:focus { outline:none; border-color:var(--em2); }
+    .plans { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:4px; }
+    .plan { padding:11px 8px; border-radius:14px; border:1.5px solid var(--bdr); background:#f8fafc; font-weight:600; font-size:.9rem; cursor:pointer; }
+    .plan.active { background:#fff3e0; border-color:#d97706; color:#92400e; }
+    .btn { width:100%; padding:14px; margin-top:14px; border:none; border-radius:999px; background:var(--em); color:#fff; font-weight:700; font-size:1rem; cursor:pointer; }
+    .btn-sec { width:100%; padding:12px; margin-top:8px; border:1.5px solid var(--em); border-radius:999px; background:#fff; color:var(--em); font-weight:700; font-size:.92rem; cursor:pointer; }
+    .out { margin-top:16px; background:#ecfdf5; border:1px solid #a7f3d0; border-radius:16px; padding:14px; display:none; }
+    .mono { font-family:ui-monospace, monospace; font-weight:700; font-size:.95rem; word-break:break-all; color:var(--em); background:#fff; padding:10px; border-radius:10px; margin:6px 0; border:1px solid #d1fae5; }
+    .small { font-size:.82rem; color:var(--mut); word-break:break-all; }
+    .ok { margin-top:8px; font-size:.82rem; color:var(--em2); font-weight:600; min-height:18px; text-align:center; }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <h1>🔑 CashPointF Keygen</h1>
+    <p class="sub">Mpamorona lakile lisansa CPF1 (Admin ihany — miasa 100% offline).</p>
+
+    <label for="accId">ID Kaonty / Gmail (ohatra: CPF-9RSN-CS7N)</label>
+    <input id="accId" placeholder="CPF-9RSN-CS7N" autocomplete="off" />
+
+    <label for="phone">Laharana WhatsApp mpanjifa (tsy voatery)</label>
+    <input id="phone" placeholder="0331602733" inputmode="tel" style="text-transform:none" />
+
+    <label>Faharetan'ny lisansa</label>
+    <div class="plans">
+      <button type="button" class="plan active" data-plan="1M">1 Volana (30a)</button>
+      <button type="button" class="plan" data-plan="3M">3 Volana (90a)</button>
+      <button type="button" class="plan" data-plan="1Y">1 Taona (365a)</button>
+      <button type="button" class="plan" data-plan="LT">Mandrakizay</button>
+    </div>
+
+    <button type="button" class="btn" id="genBtn">Mamorona Lakile</button>
+
+    <section class="out" id="outBox">
+      <div class="small" id="metaTxt"></div>
+      <div class="mono" id="keyTxt"></div>
+      <div class="small" id="linkTxt"></div>
+      <button type="button" class="btn-sec" id="copyKeyBtn">Adikao ny Lakile</button>
+      <button type="button" class="btn-sec" id="copyLinkBtn">Adikao ny Rohy (cashpointf://)</button>
+      <button type="button" class="btn" id="waBtn">Alefa WhatsApp</button>
+      <div class="ok" id="statusTxt"></div>
+    </section>
+  </main>
+
+  <script>
+    // Compact pure-JS SHA-256 + HMAC-SHA256 (works offline on file://)
+    function sha256Bytes(bytes) {
+      const K = [
+        0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+        0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+        0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+        0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+        0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+        0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+        0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+        0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+      ];
+      const H = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+      const l = bytes.length;
+      const bitLen = l * 8;
+      const paddedLen = Math.ceil((l + 9) / 64) * 64;
+      const m = new Uint8Array(paddedLen);
+      m.set(bytes);
+      m[l] = 0x80;
+      const view = new DataView(m.buffer);
+      view.setUint32(paddedLen - 8, Math.floor(bitLen / 0x100000000), false);
+      view.setUint32(paddedLen - 4, bitLen >>> 0, false);
+      const ror = (x, n) => (x >>> n) | (x << (32 - n));
+      const W = new Uint32Array(64);
+      for (let off = 0; off < paddedLen; off += 64) {
+        for (let i = 0; i < 16; i++) W[i] = view.getUint32(off + i * 4, false);
+        for (let i = 16; i < 64; i++) {
+          const s0 = ror(W[i-15], 7) ^ ror(W[i-15], 18) ^ (W[i-15] >>> 3);
+          const s1 = ror(W[i-2], 17) ^ ror(W[i-2], 19) ^ (W[i-2] >>> 10);
+          W[i] = (W[i-16] + s0 + W[i-7] + s1) >>> 0;
+        }
+        let [a,b,c,d,e,f,g,h] = H;
+        for (let i = 0; i < 64; i++) {
+          const S1 = ror(e, 6) ^ ror(e, 11) ^ ror(e, 25);
+          const ch = (e & f) ^ (~e & g);
+          const t1 = (h + S1 + ch + K[i] + W[i]) >>> 0;
+          const S0 = ror(a, 2) ^ ror(a, 13) ^ ror(a, 22);
+          const maj = (a & b) ^ (a & c) ^ (b & c);
+          const t2 = (S0 + maj) >>> 0;
+          h = g; g = f; f = e; e = (d + t1) >>> 0;
+          d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+        }
+        H[0]=(H[0]+a)>>>0; H[1]=(H[1]+b)>>>0; H[2]=(H[2]+c)>>>0; H[3]=(H[3]+d)>>>0;
+        H[4]=(H[4]+e)>>>0; H[5]=(H[5]+f)>>>0; H[6]=(H[6]+g)>>>0; H[7]=(H[7]+h)>>>0;
+      }
+      const out = new Uint8Array(32);
+      const ov = new DataView(out.buffer);
+      for (let i = 0; i < 8; i++) ov.setUint32(i * 4, H[i], false);
+      return out;
+    }
+
+    function hmacSha256Hex(keyStr, msgStr) {
+      const enc = new TextEncoder();
+      let key = enc.encode(keyStr);
+      if (key.length > 64) key = sha256Bytes(key);
+      const kPad = new Uint8Array(64);
+      kPad.set(key);
+      const iPad = new Uint8Array(64);
+      const oPad = new Uint8Array(64);
+      for (let i = 0; i < 64; i++) { iPad[i] = kPad[i] ^ 0x36; oPad[i] = kPad[i] ^ 0x5c; }
+      const msg = enc.encode(msgStr);
+      const inner = new Uint8Array(64 + msg.length);
+      inner.set(iPad); inner.set(msg, 64);
+      const innerHash = sha256Bytes(inner);
+      const outer = new Uint8Array(64 + 32);
+      outer.set(oPad); outer.set(innerHash, 64);
+      return Array.from(sha256Bytes(outer)).map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+    }
+
+    const SECRET = "CPF-CLOUD-V1-LICENSE-SIG-2026";
+    const PLAN_INFO = {
+      "1M": { label: "1 Volana (30 andro)", days: 30 },
+      "3M": { label: "3 Volana (90 andro)", days: 90 },
+      "1Y": { label: "1 Taona (365 andro)", days: 365 },
+      "LT": { label: "Mandrakizay", days: null }
+    };
+
+    let selectedPlan = "1M";
+    let lastKey = "";
+    let lastLink = "";
+    let lastMsg = "";
+
+    document.querySelectorAll(".plan").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".plan").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        selectedPlan = btn.dataset.plan;
+      });
+    });
+
+    function pad2(n) { return String(n).padStart(2, "0"); }
+
+    document.getElementById("genBtn").addEventListener("click", () => {
+      const rawId = document.getElementById("accId").value || "";
+      const normId = rawId.trim().toUpperCase().replace(/[^A-Z0-9\-]/g, "");
+      if (normId.length < 4) { alert("Ampidiro ny ID Kaonty (ohatra: CPF-9RSN-CS7N)."); return; }
+      const info = PLAN_INFO[selectedPlan];
+      let expToken = "PERM";
+      let expLabel = "Mandrakizay";
+      if (info.days !== null) {
+        const d = new Date(Date.now() + info.days * 86400000);
+        expToken = `${d.getUTCFullYear()}${pad2(d.getUTCMonth()+1)}${pad2(d.getUTCDate())}`;
+        expLabel = `${pad2(d.getUTCDate())}/${pad2(d.getUTCMonth()+1)}/${d.getUTCFullYear()} 23:59`;
+      }
+      const sig = hmacSha256Hex(SECRET, `${normId}|${selectedPlan}|${expToken}`).slice(0, 12);
+      lastKey = `CPF1-${selectedPlan}-${expToken}-${sig}`;
+      lastLink = `cashpointf://activate?key=${lastKey}`;
+      lastMsg = `Salama tompoko, indro ny lakile lisansa CashPointF Cloud-nao:\n• ID: ${normId}\n• Lisansa: ${info.label}\n• Tapitra: ${expLabel}\n• Lakile: ${lastKey}\n• Rohy: ${lastLink}`;
+      document.getElementById("metaTxt").textContent = `ID: ${normId} · ${info.label} · Tapitra: ${expLabel}`;
+      document.getElementById("keyTxt").textContent = lastKey;
+      document.getElementById("linkTxt").textContent = `Rohy: ${lastLink}`;
+      document.getElementById("outBox").style.display = "block";
+      document.getElementById("statusTxt").textContent = "";
+    });
+
+    async function copyTxt(val, label) {
+      try { await navigator.clipboard.writeText(val); }
+      catch {
+        const ta = document.createElement("textarea");
+        ta.value = val; document.body.appendChild(ta); ta.select();
+        document.execCommand("copy"); document.body.removeChild(ta);
+      }
+      document.getElementById("statusTxt").textContent = `${label} nadika!`;
+    }
+
+    document.getElementById("copyKeyBtn").addEventListener("click", () => copyTxt(lastKey, "Lakile"));
+    document.getElementById("copyLinkBtn").addEventListener("click", () => copyTxt(lastLink, "Rohy"));
+    document.getElementById("waBtn").addEventListener("click", () => {
+      let ph = (document.getElementById("phone").value || "").replace(/\D/g, "");
+      if (ph.startsWith("0")) ph = "261" + ph.slice(1);
+      const base = ph.length >= 9 ? `https://wa.me/${ph}` : "https://wa.me/";
+      window.open(`${base}?text=${encodeURIComponent(lastMsg)}`, "_blank");
+    });
+  </script>
+</body>
+</html>

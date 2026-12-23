@@ -74,6 +74,7 @@ import com.example.data.CashTransaction
 import com.example.data.DeviceSession
 import com.example.data.ExportUtils
 import com.example.data.LicenseRecord
+import com.example.data.LicenseStatus
 import com.example.data.TariffConfig
 import com.example.data.UiState
 import com.example.data.UserAccount
@@ -98,7 +99,7 @@ fun SettingsScreen(
     activeDevicesState: UiState<List<DeviceSession>>,
     transactions: List<CashTransaction>,
     tariffConfig: TariffConfig,
-    licenseRecord: LicenseRecord?,
+    licenseStatus: LicenseStatus,
     isBusy: Boolean,
     onCopyIdNotice: (String) -> Unit,
     onActivateLicense: (rawKeyOrLink: String, onResult: (Result<LicenseRecord>) -> Unit) -> Unit,
@@ -389,7 +390,7 @@ fun SettingsScreen(
             LicenseSettingsCard(
                 accountId = account?.accountId.orEmpty(),
                 gmail = account?.gmail.orEmpty(),
-                licenseRecord = licenseRecord,
+                licenseStatus = licenseStatus,
                 onOpenLicenseDialog = { showLicenseDialog = true },
                 onNotice = onCopyIdNotice,
             )

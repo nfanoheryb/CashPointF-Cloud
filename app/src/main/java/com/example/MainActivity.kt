@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -37,19 +38,40 @@ import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.PersistentCacheSettings
 
 class MainActivity : ComponentActivity() {
+    private val pendingActivationKeyState = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        extractActivationKey(intent)?.let { pendingActivationKeyState.value = it }
         enableEdgeToEdge()
         setContent {
             CashPointFTheme {
-                AppRootContent()
+                AppRootContent(
+                    pendingActivationKey = pendingActivationKeyState.value,
+                    onActivationKeyConsumed = { pendingActivationKeyState.value = null },
+                )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractActivationKey(intent)?.let { pendingActivationKeyState.value = it }
+    }
+
+    private fun extractActivationKey(intent: Intent?): String? {
+        val data = intent?.data ?: return null
+        if (!data.scheme.equals("cashpointf", ignoreCase = true)) return null
+        return data.getQueryParameter("key")?.takeIf { it.isNotBlank() } ?: data.toString()
     }
 }
 
 @Composable
-private fun AppRootContent() {
+private fun AppRootContent(
+    pendingActivationKey: String? = null,
+    onActivationKeyConsumed: () -> Unit = {},
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
@@ -131,6 +153,8 @@ private fun AppRootContent() {
             )
             AuthenticatedCashPointApp(
                 viewModel = viewModel,
+                pendingActivationKey = pendingActivationKey,
+                onActivationKeyConsumed = onActivationKeyConsumed,
                 onSignedOut = { currentUser = null }
             )
         }

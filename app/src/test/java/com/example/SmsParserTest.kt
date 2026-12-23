@@ -503,7 +503,7 @@ class SmsParserTest {
         val rec = valid.getOrThrow()
         assertEquals("1M", rec.planCode)
         assertFalse(rec.permanent)
-        assertTrue(com.example.data.LicenseManager.computeStatus(rec, nowMs) is com.example.data.LicenseStatus.Active)
+        assertTrue(com.example.data.LicenseManager.computeStatus(rec, nowMs - 86_400_000L, nowMs) is com.example.data.LicenseStatus.Active)
 
         // Wrong account ID must fail signature check
         val wrongAccount = com.example.data.LicenseManager.verifyAndBuildRecord("uid1", "CPF-OTHER-1234", key, nowMs)
@@ -515,5 +515,59 @@ class SmsParserTest {
         val permRes = com.example.data.LicenseManager.verifyAndBuildRecord("uid1", accountId, permKey, nowMs)
         assertTrue(permRes.isSuccess)
         assertTrue(permRes.getOrThrow().permanent)
+    }
+
+    @Test
+    fun parseMvolaSpacedFraisRows149To151() {
+        val row149 = "Vous avez credite AGRIFARM (0349859356) de 852 000 Ar le 23/12/26 a 08:18. Bonus: 917 Ar.Solde : 1 740 702 Ar. Frais: 3 200 Ar. Ref: 13171680270."
+        val p149 = SmsParser.parse("MVola", row149)!!
+        assertEquals(852_000L, p149.amount)
+        assertEquals(917L, p149.commission)
+        assertEquals(1_740_702L, p149.balanceAfter)
+        assertEquals(3_200L, p149.frais)
+
+        val row150 = "Vous avez credite MANITRA TANTELY ELISABETH (0388207847) de 92 900 Ar le 23/12/26 a 09:48. Bonus: 333 Ar.Solde : 1 643 461 Ar. Frais: 1 000 Ar. Ref: 13171680999."
+        val p150 = SmsParser.parse("MVola", row150)!!
+        assertEquals(92_900L, p150.amount)
+        assertEquals(333L, p150.commission)
+        assertEquals(1_643_461L, p150.balanceAfter)
+        assertEquals(1_000L, p150.frais)
+
+        val row151 = "Vous avez credite Falimanana (0383788646) de 143 400 Ar le 23/12/26 a 10:34. Bonus: 667 Ar.Solde : 1 498 828 Ar. Frais: 1 900 Ar. Ref: 13183705348."
+        val p151 = SmsParser.parse("MVola", row151)!!
+        assertEquals(143_400L, p151.amount)
+        assertEquals(667L, p151.commission)
+        assertEquals(1_498_828L, p151.balanceAfter)
+        assertEquals(1_900L, p151.frais)
+
+        // Ensure Commission with spaced thousands also parses completely
+        val orangeSpacedComm = SmsParser.parse(
+            "OrangeMoney",
+            "Depot de 250 000 Ar pour KOTO (0321234567) reussi. Commission : 1 200.0 Ar. Nouveau solde: 1 500 000 Ar. Trans Id: CI261223.1000.A00001."
+        )!!
+        assertEquals(1_200L, orangeSpacedComm.commission)
+        assertEquals(1_500_000L, orangeSpacedComm.balanceAfter)
+    }
+
+    @Test
+    fun verifyTenDayTrialAndDeepLinkActivation() {
+        val startMs = 1_797_000_000_000L
+        val day5Ms = startMs + 5L * 86_400_000L
+        val day11Ms = startMs + 11L * 86_400_000L
+
+        val activeTrial = com.example.data.LicenseManager.computeStatus(null, startMs, day5Ms)
+        assertTrue(activeTrial is com.example.data.LicenseStatus.TrialActive)
+
+        val expiredTrial = com.example.data.LicenseManager.computeStatus(null, startMs, day11Ms)
+        assertTrue(expiredTrial is com.example.data.LicenseStatus.TrialExpired)
+
+        val accountId = "CPF-9RSN-CS7N"
+        val sig = com.example.data.LicenseManager.computeExpectedSignature(accountId, "1M", "20270112")
+        val key = "CPF1-1M-20270112-$sig"
+        val deepLink = com.example.data.LicenseManager.buildActivationLink(key)
+        assertEquals("cashpointf://activate?key=$key", deepLink)
+        assertEquals(key, com.example.data.LicenseManager.extractLicenseKey(deepLink))
+        assertTrue(com.example.data.LicenseManager.verifySignatureOnly(accountId, key))
+        assertFalse(com.example.data.LicenseManager.verifySignatureOnly("CPF-BAD-0000", key))
     }
 }

@@ -46,11 +46,13 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.CashTransaction
+import com.example.data.LicenseStatus
 import com.example.data.TxType
 import com.example.data.UiState
 import com.example.data.needsFraisReview
 import com.example.data.performSignOut
 import com.example.ui.components.FraisVerificationDialog
+import com.example.ui.components.LicenseExpiredGate
 import com.example.ui.screens.ClosingScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.DeviceRevokedScreen
@@ -79,6 +81,8 @@ enum class AppTab(
 @Composable
 fun AuthenticatedCashPointApp(
     viewModel: CashPointViewModel,
+    pendingActivationKey: String? = null,
+    onActivationKeyConsumed: () -> Unit = {},
     onSignedOut: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -94,9 +98,20 @@ fun AuthenticatedCashPointApp(
     val activeDevicesState by viewModel.activeDevices.collectAsStateWithLifecycle()
     val closingsState by viewModel.closings.collectAsStateWithLifecycle()
     val tariffConfig by viewModel.tariffConfig.collectAsStateWithLifecycle()
-    val licenseRecord by viewModel.licenseRecord.collectAsStateWithLifecycle()
+    val licenseStatus by viewModel.licenseStatus.collectAsStateWithLifecycle()
     val balances by viewModel.balances.collectAsStateWithLifecycle()
     val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
+
+    LaunchedEffect(pendingActivationKey, gateState) {
+        if (!pendingActivationKey.isNullOrBlank() && gateState is AccountGateState.Unlocked) {
+            onActivationKeyConsumed()
+            viewModel.activateLicenseKey(pendingActivationKey) { res ->
+                res.onFailure { err ->
+                    viewModel.showFeedback(err.localizedMessage ?: "Diso ny lakile avy amin'ny rohy.")
+                }
+            }
+        }
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(feedback) {
@@ -156,6 +171,19 @@ fun AuthenticatedCashPointApp(
             )
         }
         is AccountGateState.Unlocked -> {
+            if (licenseStatus is LicenseStatus.TrialExpired || licenseStatus is LicenseStatus.Expired) {
+                LicenseExpiredGate(
+                    accountId = account?.accountId.orEmpty(),
+                    gmail = viewModel.userGmail,
+                    licenseStatus = licenseStatus,
+                    isBusy = isBusy,
+                    onActivate = viewModel::activateLicenseKey,
+                    onNotice = { msg -> viewModel.showFeedback(msg) },
+                    onSignOut = signOutAction,
+                )
+                return
+            }
+
             val lifecycleOwner = LocalLifecycleOwner.current
             DisposableEffect(lifecycleOwner) {
                 val observer = LifecycleEventObserver { _, event ->
@@ -320,7 +348,7 @@ fun AuthenticatedCashPointApp(
                                     activeDevicesState = activeDevicesState,
                                     transactions = existingTxList,
                                     tariffConfig = tariffConfig,
-                                    licenseRecord = licenseRecord,
+                                    licenseStatus = licenseStatus,
                                     isBusy = isBusy,
                                     onCopyIdNotice = { msg -> viewModel.showFeedback(msg) },
                                     onActivateLicense = viewModel::activateLicenseKey,

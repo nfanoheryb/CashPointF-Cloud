@@ -14,6 +14,7 @@ import com.example.data.DailyClosing
 import com.example.data.DeviceSession
 import com.example.data.LicenseManager
 import com.example.data.LicenseRecord
+import com.example.data.LicenseStatus
 import com.example.data.LicenseStore
 import com.example.data.OfflineCacheStore
 import com.example.data.ParsedSmsTransaction
@@ -95,6 +96,16 @@ class CashPointViewModel(
 
     private val _licenseRecord = MutableStateFlow(licenseStore.load(currentUserId))
     val licenseRecord: StateFlow<LicenseRecord?> = _licenseRecord.asStateFlow()
+
+    private val _trialStartMs = MutableStateFlow(licenseStore.getOrInitTrialStartMs(currentUserId))
+
+    val licenseStatus: StateFlow<LicenseStatus> = combine(_licenseRecord, _trialStartMs) { rec, trialStart ->
+        LicenseManager.computeStatus(rec, trialStart)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = LicenseManager.computeStatus(licenseStore.load(currentUserId), _trialStartMs.value),
+    )
 
     val balances: StateFlow<WalletBalances> = combine(_account, _transactions) { acc, txState ->
         val list = if (txState is UiState.Success) txState.data else emptyList()
@@ -377,6 +388,10 @@ class CashPointViewModel(
                     if (profile != null) {
                         offlineCache.saveAccount(currentUserId, profile)
                         _account.value = profile
+                        _trialStartMs.value = licenseStore.getOrInitTrialStartMs(
+                            userId = currentUserId,
+                            accountCreatedAtMs = profile.createdAt?.toDate()?.time,
+                        )
                     }
                 }
         }
@@ -446,16 +461,11 @@ class CashPointViewModel(
                     Log.w("CashPointVM", "License observer error", unwrapFirestoreError(error))
                 }
                 .collect { cloudLicense ->
-                    if (cloudLicense != null) {
-                        val validCheck = LicenseManager.verifyAndBuildRecord(
-                            userId = currentUserId,
-                            accountId = cloudLicense.accountId,
-                            rawInput = cloudLicense.licenseKey,
-                        )
-                        if (validCheck.isSuccess || cloudLicense.licenseKey.isNotBlank()) {
-                            licenseStore.save(currentUserId, cloudLicense)
-                            _licenseRecord.value = cloudLicense
-                        }
+                    if (cloudLicense != null &&
+                        LicenseManager.verifySignatureOnly(cloudLicense.accountId, cloudLicense.licenseKey)
+                    ) {
+                        licenseStore.save(currentUserId, cloudLicense)
+                        _licenseRecord.value = cloudLicense
                     }
                 }
         }
