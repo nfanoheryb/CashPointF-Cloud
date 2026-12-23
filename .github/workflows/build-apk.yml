@@ -64,3 +64,36 @@ jobs:
           name: CashPointF-Cloud-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Publish Direct APK to Public Download Repo
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
+          RELEASE_REPO: ${{ vars.RELEASE_REPO || 'nfanoheryb/CashPointF-Cloud-Download' }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::RELEASE_REPO_TOKEN secret not set yet — skipping public APK release publish."
+            exit 0
+          fi
+
+          APK_SRC="app/build/outputs/apk/debug/app-debug.apk"
+          APK_OUT="CashPointF-Cloud.apk"
+          cp "$APK_SRC" "$APK_OUT"
+
+          VERSION_NAME=$(grep -E 'versionName\s*=' app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
+          VERSION_NAME="${VERSION_NAME:-1.0}"
+          TAG="v${VERSION_NAME}"
+
+          if gh release view "$TAG" --repo "$RELEASE_REPO" > /dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_OUT" --repo "$RELEASE_REPO" --clobber
+            gh release edit "$TAG" --repo "$RELEASE_REPO" --latest
+          else
+            gh release create "$TAG" "$APK_OUT" \
+              --repo "$RELEASE_REPO" \
+              --title "CashPointF Cloud ${TAG}" \
+              --notes "APK CashPointF Cloud (${TAG}). Tsindrio CashPointF-Cloud.apk raha hisintona mivantana." \
+              --latest
+          fi
+
+          echo "Direct Buyer Link: https://github.com/${RELEASE_REPO}/releases/latest/download/${APK_OUT}"
+
