@@ -57,9 +57,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.CashOperator
 import com.example.data.CashTransaction
 import com.example.data.DailyClosing
 import com.example.data.ExportUtils
+import com.example.data.OperatorReportSummary
 import com.example.data.ReportPeriod
 import com.example.data.UiState
 import com.example.data.WalletBalances
@@ -68,9 +70,18 @@ import com.example.data.dateKeyFromMillis
 import com.example.data.shiftAnchorDateKey
 import com.example.data.todayDateKey
 import com.example.ui.components.formatAriary
+import com.example.ui.theme.AirtelBg
+import com.example.ui.theme.AirtelRed
+import com.example.ui.theme.AirtelText
 import com.example.ui.theme.MonoAmountMedium
 import com.example.ui.theme.MonoAmountSmall
+import com.example.ui.theme.MvolaBg
+import com.example.ui.theme.MvolaText
+import com.example.ui.theme.MvolaYellow
 import com.example.ui.theme.NegativeRed
+import com.example.ui.theme.OrangeBg
+import com.example.ui.theme.OrangeMoney
+import com.example.ui.theme.OrangeText
 import com.example.ui.theme.PositiveGreen
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -97,10 +108,11 @@ fun ClosingScreen(
 
     var reportPeriod by remember { mutableStateOf(ReportPeriod.DAY) }
     var reportAnchorDateKey by remember { mutableStateOf(todayDateKey()) }
+    var selectedOperator by remember { mutableStateOf<CashOperator?>(null) }
     var showReportDatePicker by remember { mutableStateOf(false) }
 
-    val periodReport = remember(transactions, reportAnchorDateKey, reportPeriod) {
-        computePeriodReport(transactions, reportAnchorDateKey, reportPeriod)
+    val periodReport = remember(transactions, reportAnchorDateKey, reportPeriod, selectedOperator) {
+        computePeriodReport(transactions, reportAnchorDateKey, reportPeriod, selectedOperator)
     }
 
     var cashText by remember { mutableStateOf(balances.cash.coerceAtLeast(0L).toString()) }
@@ -183,7 +195,7 @@ fun ClosingScreen(
                                 ExportUtils.shareCsv(
                                     context,
                                     periodReport.transactions,
-                                    "Tatitra_${reportPeriod.label}"
+                                    "Tatitra_${reportPeriod.label}_${selectedOperator?.label ?: "Rehetra"}"
                                 )
                             },
                             enabled = periodReport.transactions.isNotEmpty(),
@@ -274,6 +286,63 @@ fun ClosingScreen(
                         }
                     }
 
+                    // Operator Filter Pills: Rehetra / MVola / Orange / Airtel
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val options: List<Pair<CashOperator?, String>> = listOf(
+                            null to "Rehetra",
+                            CashOperator.MVOLA to "MVola",
+                            CashOperator.ORANGE to "Orange",
+                            CashOperator.AIRTEL to "Airtel",
+                        )
+                        options.forEach { (op, label) ->
+                            val isSelected = selectedOperator == op
+                            val (bg, fg, borderColor) = when {
+                                !isSelected -> Triple(
+                                    MaterialTheme.colorScheme.surface,
+                                    MaterialTheme.colorScheme.onSurfaceVariant,
+                                    MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
+                                )
+                                op == CashOperator.MVOLA -> Triple(MvolaBg, MvolaText, MvolaYellow.copy(alpha = 0.7f))
+                                op == CashOperator.ORANGE -> Triple(OrangeBg, OrangeText, OrangeMoney.copy(alpha = 0.7f))
+                                op == CashOperator.AIRTEL -> Triple(AirtelBg, AirtelText, AirtelRed.copy(alpha = 0.65f))
+                                else -> Triple(
+                                    MaterialTheme.colorScheme.primaryContainer,
+                                    MaterialTheme.colorScheme.onPrimaryContainer,
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = bg,
+                                border = BorderStroke(1.dp, borderColor),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { selectedOperator = op }
+                                    .testTag("report_operator_${op?.name?.lowercase() ?: "all"}")
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 4.dp)
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                        ),
+                                        color = fg,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     // Totals KPI row
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -297,6 +366,24 @@ fun ClosingScreen(
                             color = NegativeRed,
                             modifier = Modifier.weight(1.1f)
                         )
+                    }
+
+                    // Per-operator breakdown (MVola / Orange / Airtel) when viewing Rehetra
+                    if (selectedOperator == null && periodReport.operatorSummaries.isNotEmpty()) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "Tatitra isaky ny opérateur",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            periodReport.operatorSummaries.forEach { summary ->
+                                OperatorSummaryRow(
+                                    summary = summary,
+                                    onClick = { selectedOperator = summary.operator }
+                                )
+                            }
+                        }
                     }
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
@@ -629,6 +716,89 @@ private fun ReportCategoryLine(
             style = MonoAmountSmall.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onSurface
         )
+    }
+}
+
+@Composable
+private fun OperatorSummaryRow(
+    summary: OperatorReportSummary,
+    onClick: () -> Unit,
+) {
+    val (bg, fg, accent) = when (summary.operator) {
+        CashOperator.MVOLA -> Triple(MvolaBg, MvolaText, MvolaYellow)
+        CashOperator.ORANGE -> Triple(OrangeBg, OrangeText, OrangeMoney)
+        CashOperator.AIRTEL -> Triple(AirtelBg, AirtelText, AirtelRed)
+        CashOperator.CASH -> Triple(
+            MaterialTheme.colorScheme.surfaceVariant,
+            MaterialTheme.colorScheme.onSurface,
+            MaterialTheme.colorScheme.primary,
+        )
+    }
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = bg.copy(alpha = 0.55f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .testTag("report_summary_${summary.operator.name.lowercase()}")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = accent.copy(alpha = 0.22f)
+                ) {
+                    Text(
+                        text = summary.operator.shortCode,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = fg,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                    )
+                }
+                Column {
+                    Text(
+                        text = "${summary.operator.label} (${summary.count} isa)",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = fg,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Volume: ${formatAriary(summary.volume)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = fg.copy(alpha = 0.8f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = formatAriary(summary.commission),
+                    style = MonoAmountSmall.copy(fontWeight = FontWeight.Bold),
+                    color = PositiveGreen,
+                    maxLines = 1
+                )
+                Text(
+                    text = "Sarany: ${formatAriary(summary.frais)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (summary.frais > 0L) NegativeRed else fg.copy(alpha = 0.7f),
+                    maxLines = 1
+                )
+            }
+        }
     }
 }
 

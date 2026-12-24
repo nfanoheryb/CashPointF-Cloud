@@ -252,6 +252,14 @@ enum class ReportPeriod(val label: String) {
     YEAR("Taona"),
 }
 
+data class OperatorReportSummary(
+    val operator: CashOperator,
+    val count: Int = 0,
+    val volume: Long = 0L,
+    val commission: Long = 0L,
+    val frais: Long = 0L,
+)
+
 data class PeriodReportData(
     val periodLabel: String,
     val transactions: List<CashTransaction>,
@@ -260,6 +268,7 @@ data class PeriodReportData(
     val totalCommission: Long,
     val totalFrais: Long,
     val totalCount: Int,
+    val operatorSummaries: List<OperatorReportSummary> = emptyList(),
 )
 
 fun shiftAnchorDateKey(dateKey: String, period: ReportPeriod, step: Int): String {
@@ -280,6 +289,7 @@ fun computePeriodReport(
     transactions: List<CashTransaction>,
     anchorDateKey: String,
     period: ReportPeriod,
+    operatorFilter: CashOperator? = null,
 ): PeriodReportData {
     val parser = SimpleDateFormat("yyyy-MM-dd", Locale.US)
     val anchorDate = runCatching { parser.parse(anchorDateKey) }.getOrNull() ?: Date()
@@ -329,16 +339,53 @@ fun computePeriodReport(
         }
     }
 
-    val matched = transactions.filter { it.dateKey in startKey..endKey }
+    val dateMatched = transactions.filter { it.dateKey in startKey..endKey }
+    val trackedOperators = listOf(CashOperator.MVOLA, CashOperator.ORANGE, CashOperator.AIRTEL)
+    val opCounts = IntArray(trackedOperators.size)
+    val opVolumes = LongArray(trackedOperators.size)
+    val opComms = LongArray(trackedOperators.size)
+    val opFrais = LongArray(trackedOperators.size)
+
+    val matched = if (operatorFilter == null) dateMatched else ArrayList(dateMatched.size)
     var cats = CategorySummary()
     var volume = 0L
     var comm = 0L
     var frais = 0L
-    for (tx in matched) {
-        cats = cats.add(tx)
-        volume += tx.amount
-        comm += tx.effectiveProfit()
-        frais += tx.frais ?: 0L
+    for (tx in dateMatched) {
+        val op = tx.parsedOperator
+        val txComm = tx.effectiveProfit()
+        val txFrais = tx.frais ?: 0L
+        val opIdx = when (op) {
+            CashOperator.MVOLA -> 0
+            CashOperator.ORANGE -> 1
+            CashOperator.AIRTEL -> 2
+            CashOperator.CASH -> -1
+        }
+        if (opIdx >= 0) {
+            opCounts[opIdx] += 1
+            opVolumes[opIdx] += tx.amount
+            opComms[opIdx] += txComm
+            opFrais[opIdx] += txFrais
+        }
+        if (operatorFilter == null || op == operatorFilter) {
+            if (operatorFilter != null) {
+                (matched as ArrayList<CashTransaction>).add(tx)
+            }
+            cats = cats.add(tx)
+            volume += tx.amount
+            comm += txComm
+            frais += txFrais
+        }
+    }
+
+    val summaries = trackedOperators.mapIndexed { idx, op ->
+        OperatorReportSummary(
+            operator = op,
+            count = opCounts[idx],
+            volume = opVolumes[idx],
+            commission = opComms[idx],
+            frais = opFrais[idx],
+        )
     }
 
     return PeriodReportData(
@@ -349,6 +396,7 @@ fun computePeriodReport(
         totalCommission = comm,
         totalFrais = frais,
         totalCount = matched.size,
+        operatorSummaries = summaries,
     )
 }
 

@@ -708,4 +708,32 @@ class SmsParserTest {
         assertEquals(1805865783L, parsed["exp"])
         assertEquals(com.example.data.LicenseManager.PINNED_ED25519_PUBLIC_KEY_B64, parsed["keyId"])
     }
+
+    @Test
+    fun computePeriodReportOperatorFilterAndSummaries() {
+        val day = "2026-12-24"
+        val txs = listOf(
+            com.example.data.CashTransaction(id = "1", dateKey = day, operator = "MVOLA", txType = "DEPOT", amount = 100_000L, commission = 500L, frais = 1_000L),
+            com.example.data.CashTransaction(id = "2", dateKey = day, operator = "ORANGE", txType = "RETRAIT", amount = 50_000L, commission = 300L, frais = 0L),
+            com.example.data.CashTransaction(id = "3", dateKey = day, operator = "AIRTEL", txType = "DEPOT", amount = 25_000L, commission = 200L, frais = 400L),
+            com.example.data.CashTransaction(id = "4", dateKey = "2026-12-20", operator = "MVOLA", txType = "DEPOT", amount = 999_000L, commission = 9_000L, frais = 0L),
+        )
+
+        val all = com.example.data.computePeriodReport(txs, day, com.example.data.ReportPeriod.DAY, null)
+        assertEquals(3, all.totalCount)
+        assertEquals(175_000L, all.totalVolume)
+        assertEquals(1_000L, all.totalCommission)
+        assertEquals(1_400L, all.totalFrais)
+        assertEquals(3, all.operatorSummaries.size)
+        assertEquals(100_000L, all.operatorSummaries[0].volume) // MVOLA
+        assertEquals(50_000L, all.operatorSummaries[1].volume)  // ORANGE
+        assertEquals(25_000L, all.operatorSummaries[2].volume)  // AIRTEL
+
+        val orangeOnly = com.example.data.computePeriodReport(txs, day, com.example.data.ReportPeriod.DAY, com.example.data.CashOperator.ORANGE)
+        assertEquals(1, orangeOnly.totalCount)
+        assertEquals(50_000L, orangeOnly.totalVolume)
+        assertEquals(300L, orangeOnly.totalCommission)
+        assertEquals(0L, orangeOnly.totalFrais)
+        assertEquals(100_000L, orangeOnly.operatorSummaries[0].volume) // summary keeps all 3 ops
+    }
 }
