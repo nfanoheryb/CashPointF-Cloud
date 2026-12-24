@@ -463,7 +463,11 @@ class CashPointViewModel(
                 }
                 .collect { cloudLicense ->
                     if (cloudLicense != null &&
-                        LicenseManager.verifySignatureOnly(cloudLicense.accountId, cloudLicense.licenseKey)
+                        LicenseManager.verifySignatureOnly(
+                            accountId = cloudLicense.accountId,
+                            rawInput = cloudLicense.licenseKey,
+                            userEmail = _account.value?.gmail.orEmpty(),
+                        )
                     ) {
                         licenseStore.save(currentUserId, cloudLicense)
                         _licenseRecord.value = cloudLicense
@@ -799,6 +803,7 @@ class CashPointViewModel(
         onResult: (Result<LicenseRecord>) -> Unit = {},
     ) {
         val accId = _account.value?.accountId.orEmpty()
+        val accEmail = _account.value?.gmail.orEmpty()
         viewModelScope.launch {
             _isBusy.value = true
             val verified = withContext(Dispatchers.Default) {
@@ -806,6 +811,7 @@ class CashPointViewModel(
                     userId = currentUserId,
                     accountId = accId,
                     rawInput = rawKeyOrLink,
+                    userEmail = accEmail,
                 )
             }
             verified.fold(

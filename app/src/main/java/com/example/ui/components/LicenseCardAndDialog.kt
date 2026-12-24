@@ -527,11 +527,12 @@ fun LicenseKeyDialog(
                 OutlinedTextField(
                     value = keyInput,
                     onValueChange = {
-                        keyInput = it.take(200)
+                        keyInput = it.take(600)
                         errorText = null
                     },
-                    label = { Text("Lakile (CPF1-...) na Lien") },
-                    singleLine = true,
+                    label = { Text("Lakile (CPF1. / CPF1-) na Lien") },
+                    singleLine = false,
+                    maxLines = 4,
                     isError = errorText != null,
                     supportingText = errorText?.let { { Text(it) } },
                     modifier = Modifier
@@ -764,11 +765,12 @@ fun LicenseExpiredGate(
                 OutlinedTextField(
                     value = keyInput,
                     onValueChange = {
-                        keyInput = it.take(200)
+                        keyInput = it.take(600)
                         errorText = null
                     },
-                    label = { Text("Lakile (CPF1-...) na Lien") },
-                    singleLine = true,
+                    label = { Text("Lakile (CPF1. / CPF1-) na Lien") },
+                    singleLine = false,
+                    maxLines = 4,
                     isError = errorText != null,
                     supportingText = errorText?.let { { Text(it) } },
                     modifier = Modifier

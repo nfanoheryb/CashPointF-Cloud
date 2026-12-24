@@ -190,8 +190,8 @@ service cloud.firestore {
     function isValidLicense(data, userId) {
       return data.userId is string && data.userId == userId &&
         data.accountId is string && data.accountId.size() >= 4 && data.accountId.size() <= 24 &&
-        data.licenseKey is string && data.licenseKey.size() >= 10 && data.licenseKey.size() <= 64 &&
-        data.planCode in ['1M', '3M', '1Y', 'LT'] &&
+        data.licenseKey is string && data.licenseKey.size() >= 10 && data.licenseKey.size() <= 512 &&
+        data.planCode in ['1M', '3M', '6M', '1Y', 'LT'] &&
         data.planLabel is string && data.planLabel.size() >= 2 && data.planLabel.size() <= 40 &&
         (data.activatedAtMs is int || data.activatedAtMs is float) && data.activatedAtMs >= 0 &&
         (data.expiresAtMs is int || data.expiresAtMs is float) && data.expiresAtMs >= 0 &&

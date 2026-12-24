@@ -98,7 +98,13 @@ class CashPointRepository(
             val payload = mapOf(
                 "userId" to activeUid,
                 "accountId" to LicenseManager.normalizeAccountId(record.accountId).take(24),
-                "licenseKey" to record.licenseKey.trim().uppercase().take(64),
+                "licenseKey" to (
+                    if (record.licenseKey.trim().startsWith("CPF1.")) {
+                        record.licenseKey.trim().take(512)
+                    } else {
+                        record.licenseKey.trim().uppercase().take(64)
+                    }
+                ),
                 "planCode" to record.planCode.trim().uppercase().take(4),
                 "planLabel" to record.planLabel.trim().take(40),
                 "activatedAtMs" to record.activatedAtMs.coerceAtLeast(0L),
