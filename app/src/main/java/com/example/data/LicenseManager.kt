@@ -73,9 +73,16 @@ sealed interface LicenseStatus {
 
 object LicenseManager {
     const val SUPPORT_WHATSAPP_DIGITS = "261331602733"
+    const val APK_DOWNLOAD_URL =
+        "https://github.com/nfanoheryb/CashPointF-Cloud-Download/releases/latest/download/CashPointF-Cloud.apk"
     const val TRIAL_DURATION_DAYS = 10L
     const val TRIAL_DURATION_MS = TRIAL_DURATION_DAYS * 24L * 3_600_000L
     private const val HMAC_ALGORITHM = "HmacSHA256"
+
+    fun buildShareIdWithApkText(accountId: String): String {
+        val idDisplay = normalizeAccountId(accountId).ifBlank { "---" }
+        return "CashPointF Cloud\n• ID Kaonty: $idDisplay\n• Rohy APK: $APK_DOWNLOAD_URL"
+    }
 
     // Pinned Ed25519 public key from CPF Sign (FP: 8A92:7FF7:AB86:3429).
     const val PINNED_ED25519_PUBLIC_KEY_B64 = "gUSsuOK48cqaFldUp-nlsZYFxHQlOYV7HSFXpFl1-hU"

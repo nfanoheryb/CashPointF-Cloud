@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -276,6 +277,7 @@ fun LicenseSettingsCard(
 
 private data class Quadruple<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LicenseQrDialog(
     accountId: String,
@@ -286,14 +288,27 @@ fun LicenseQrDialog(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    var showActivationTab by remember { mutableStateOf(!activeLicenseKey.isNullOrBlank()) }
+    var selectedTab by remember {
+        mutableStateOf(if (!activeLicenseKey.isNullOrBlank()) 2 else 0)
+    }
     val normalizedId = LicenseManager.normalizeAccountId(accountId).ifBlank { "---" }
 
-    val qrContent = remember(showActivationTab, normalizedId, gmail, selectedPlan, activeLicenseKey) {
-        if (showActivationTab && !activeLicenseKey.isNullOrBlank()) {
-            LicenseManager.buildActivationLink(activeLicenseKey)
-        } else {
-            LicenseManager.buildWhatsAppRequestUrl(normalizedId, gmail, selectedPlan)
+    val qrContent = remember(selectedTab, normalizedId, gmail, selectedPlan, activeLicenseKey) {
+        when {
+            selectedTab == 2 && !activeLicenseKey.isNullOrBlank() ->
+                LicenseManager.buildActivationLink(activeLicenseKey)
+            selectedTab == 1 ->
+                LicenseManager.buildWhatsAppRequestUrl(normalizedId, gmail, selectedPlan)
+            else ->
+                LicenseManager.APK_DOWNLOAD_URL
+        }
+    }
+
+    val shareText = remember(selectedTab, normalizedId, qrContent) {
+        when (selectedTab) {
+            0 -> LicenseManager.buildShareIdWithApkText(normalizedId)
+            1 -> "CashPointF Cloud\n• ID Kaonty: $normalizedId\n• Rohy WhatsApp: $qrContent"
+            else -> "CashPointF Cloud\n• ID Kaonty: $normalizedId\n• Rohy Lakile: $qrContent"
         }
     }
 
@@ -301,29 +316,40 @@ fun LicenseQrDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "Rohy QR Code Lisansa",
+                text = "QR Code & Rohy (ID)",
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
             )
         },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (!activeLicenseKey.isNullOrBlank()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    FilterChip(
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
+                        label = { Text("Rohy APK") },
+                        modifier = Modifier.testTag("qr_tab_apk")
+                    )
+                    FilterChip(
+                        selected = selectedTab == 1,
+                        onClick = { selectedTab = 1 },
+                        label = { Text("WhatsApp / ID") },
+                        modifier = Modifier.testTag("qr_tab_whatsapp")
+                    )
+                    if (!activeLicenseKey.isNullOrBlank()) {
                         FilterChip(
-                            selected = showActivationTab,
-                            onClick = { showActivationTab = true },
-                            label = { Text("Rohy fampidirana") },
+                            selected = selectedTab == 2,
+                            onClick = { selectedTab = 2 },
+                            label = { Text("Rohy Lakile") },
                             modifier = Modifier.testTag("qr_tab_activation")
-                        )
-                        FilterChip(
-                            selected = !showActivationTab,
-                            onClick = { showActivationTab = false },
-                            label = { Text("WhatsApp") },
-                            modifier = Modifier.testTag("qr_tab_whatsapp")
                         )
                     }
                 }
@@ -331,44 +357,85 @@ fun LicenseQrDialog(
                 QrCodeView(
                     content = qrContent,
                     size = 210.dp,
-                    description = "QR Code lisansa CashPointF Cloud",
+                    description = "QR Code CashPointF Cloud",
                 )
 
-                Text(
-                    text = if (showActivationTab && !activeLicenseKey.isNullOrBlank()) {
-                        "Rohy: ${LicenseManager.buildActivationLink(activeLicenseKey)}"
-                    } else {
-                        "Scan-o amin'ny finday hafa raha hangataka lisansa ho an'ny $normalizedId (${selectedPlan.chipLabel})."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-
-                OutlinedButton(
-                    onClick = {
-                        val cb = context.getSystemService(ClipboardManager::class.java)
-                        cb?.setPrimaryClip(ClipData.newPlainText("CashPointF QR Link", qrContent))
-                        onNotice("Nadika ny rohy!")
-                    },
-                    shape = RoundedCornerShape(50.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("qr_copy_link_button")
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Adikao ny rohy")
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "ID Kaonty: $normalizedId",
+                            style = MonoIdStyle.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = when (selectedTab) {
+                                0 -> "Scan-o raha hisintona ny CashPointF Cloud APK farany."
+                                1 -> "Scan-o raha hangataka lisansa ho an'ny $normalizedId (${selectedPlan.chipLabel})."
+                                else -> "Rohy fampidirana lisansa mivantana."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            val cb = context.getSystemService(ClipboardManager::class.java)
+                            cb?.setPrimaryClip(ClipData.newPlainText("CashPointF Link", shareText))
+                            onNotice("Nadika ny rohy sy ID!")
+                        },
+                        shape = RoundedCornerShape(50.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("qr_copy_link_button")
+                    ) {
+                        Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Adikao", maxLines = 1)
+                    }
+                    Button(
+                        onClick = {
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, shareText)
+                            }
+                            runCatching {
+                                context.startActivity(Intent.createChooser(sendIntent, "Zarao ny rohy CashPointF Cloud"))
+                            }.onFailure {
+                                onNotice("Tsy nahomby ny fizarana rohy.")
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldDeep),
+                        shape = RoundedCornerShape(50.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("qr_share_link_button")
+                    ) {
+                        Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Zarao", maxLines = 1)
+                    }
                 }
             }
         },
         confirmButton = {
-            Button(
-                onClick = onDismiss,
-                colors = ButtonDefaults.buttonColors(containerColor = EmeraldDeep),
-                shape = RoundedCornerShape(50.dp),
-            ) {
+            TextButton(onClick = onDismiss) {
                 Text("Hikatona")
             }
         }

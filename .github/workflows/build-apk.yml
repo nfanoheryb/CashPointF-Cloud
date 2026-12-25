@@ -71,29 +71,73 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
           RELEASE_REPO: ${{ vars.RELEASE_REPO || 'nfanoheryb/CashPointF-Cloud-Download' }}
         run: |
+          GH_TOKEN="$(printf '%s' "$GH_TOKEN" | tr -d '[:space:]')"
+          export GH_TOKEN
           if [ -z "$GH_TOKEN" ]; then
             echo "::warning::RELEASE_REPO_TOKEN secret not set yet — skipping public APK release publish."
             exit 0
+          fi
+
+          REPO_NAME="${RELEASE_REPO#*/}"
+          # Auto-create the public download repo if it doesn't exist yet (fixes HTTP 404).
+          if ! gh api "repos/${RELEASE_REPO}" > /dev/null 2>&1; then
+            echo "Creating public download repo ${RELEASE_REPO}..."
+            gh api -X POST user/repos \
+              -f name="${REPO_NAME}" \
+              -F private=false \
+              -F auto_init=true \
+              -f description="CashPointF Cloud APK Download" > /dev/null
+            sleep 3
+          fi
+
+          # Ensure repo is initialized (not empty) before creating a release.
+          if ! gh api "repos/${RELEASE_REPO}/commits?per_page=1" > /dev/null 2>&1; then
+            README_B64="$(printf '# CashPointF Cloud\n\nDownload latest APK: https://github.com/%s/releases/latest/download/CashPointF-Cloud.apk\n' "$RELEASE_REPO" | base64 -w 0)"
+            gh api -X PUT "repos/${RELEASE_REPO}/contents/README.md" \
+              -f message="Initialize download repository" \
+              -f content="$README_B64" > /dev/null
+            sleep 2
           fi
 
           APK_SRC="app/build/outputs/apk/debug/app-debug.apk"
           APK_OUT="CashPointF-Cloud.apk"
           cp "$APK_SRC" "$APK_OUT"
 
+          DOWNLOAD_URL="https://github.com/${RELEASE_REPO}/releases/latest/download/${APK_OUT}"
+          QR_OUT="CashPointF-Cloud-QR.png"
+          python3 -m pip install --quiet qrcode pillow 2>/dev/null && \
+            python3 -c "import qrcode; img=qrcode.make('${DOWNLOAD_URL}'); img.save('${QR_OUT}')" || true
+
           VERSION_NAME=$(grep -E 'versionName\s*=' app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
           VERSION_NAME="${VERSION_NAME:-1.0}"
           TAG="v${VERSION_NAME}"
 
+          ASSETS=("$APK_OUT")
+          if [ -f "$QR_OUT" ]; then
+            ASSETS+=("$QR_OUT")
+          fi
+
           if gh release view "$TAG" --repo "$RELEASE_REPO" > /dev/null 2>&1; then
-            gh release upload "$TAG" "$APK_OUT" --repo "$RELEASE_REPO" --clobber
+            gh release upload "$TAG" "${ASSETS[@]}" --repo "$RELEASE_REPO" --clobber
             gh release edit "$TAG" --repo "$RELEASE_REPO" --latest
           else
-            gh release create "$TAG" "$APK_OUT" \
+            gh release create "$TAG" "${ASSETS[@]}" \
               --repo "$RELEASE_REPO" \
               --title "CashPointF Cloud ${TAG}" \
-              --notes "APK CashPointF Cloud (${TAG}). Tsindrio CashPointF-Cloud.apk raha hisintona mivantana." \
+              --notes "APK CashPointF Cloud (${TAG}). Tsindrio CashPointF-Cloud.apk raha hisintona mivantana na scan-o ny CashPointF-Cloud-QR.png." \
               --latest
           fi
 
-          echo "Direct Buyer Link: https://github.com/${RELEASE_REPO}/releases/latest/download/${APK_OUT}"
+          echo "Direct Buyer Link: ${DOWNLOAD_URL}"
+          {
+            echo "## CashPointF Cloud ${TAG}"
+            echo ""
+            echo "**Rohy mivantana ho an'ny mpanjifa:**"
+            echo "[${DOWNLOAD_URL}](${DOWNLOAD_URL})"
+            if [ -f "$QR_OUT" ]; then
+              echo ""
+              echo "**QR Code:** \`${QR_OUT}\` (ao amin'ny Release)"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
 
