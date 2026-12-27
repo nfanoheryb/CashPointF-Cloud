@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="mg">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tsenakely — Keygen Offline</title>
+  <style>
+    :root {
+      --emerald: #06986b;
+      --emerald-dark: #047857;
+      --emerald-soft: #d1fae5;
+      --emerald-bg: #f3fbf7;
+      --card: #ffffff;
+      --text: #0f241a;
+      --muted: #4b6358;
+      --border: #d5e7dd;
+      --danger: #dc2626;
+      --wa: #16a34a;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--emerald-bg);
+      color: var(--text);
+      padding: 16px;
+    }
+    .wrap {
+      max-width: 520px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .hero {
+      background: linear-gradient(135deg, var(--emerald), var(--emerald-dark));
+      color: #fff;
+      border-radius: 20px;
+      padding: 20px;
+      box-shadow: 0 8px 24px rgba(6, 152, 107, 0.22);
+    }
+    .hero-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    .badge {
+      background: rgba(255, 255, 255, 0.2);
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+    }
+    h1 { margin: 8px 0 4px; font-size: 22px; }
+    .hero p { margin: 0; font-size: 13px; opacity: 0.92; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .label {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .choice {
+      border: 1.5px solid var(--border);
+      background: #fff;
+      border-radius: 14px;
+      padding: 12px 10px;
+      text-align: left;
+      cursor: pointer;
+    }
+    .choice.active {
+      border-color: var(--emerald);
+      background: var(--emerald-soft);
+    }
+    .choice .title {
+      display: block;
+      font-weight: 700;
+      font-size: 15px;
+      color: var(--text);
+    }
+    .choice .sub {
+      display: block;
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .row { display: flex; gap: 10px; align-items: center; }
+    .count-btn {
+      flex: 1;
+      border: 1.5px solid var(--border);
+      background: #fff;
+      border-radius: 12px;
+      padding: 10px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .count-btn.active {
+      border-color: var(--emerald);
+      background: var(--emerald-soft);
+      color: var(--emerald-dark);
+    }
+    .btn-primary {
+      width: 100%;
+      border: none;
+      background: var(--emerald);
+      color: #fff;
+      font-size: 16px;
+      font-weight: 700;
+      padding: 14px;
+      border-radius: 14px;
+      cursor: pointer;
+    }
+    .keys-list { display: flex; flex-direction: column; gap: 10px; }
+    .key-item {
+      border: 1px solid var(--border);
+      background: var(--emerald-bg);
+      border-radius: 14px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .key-code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 18px;
+      font-weight: 800;
+      letter-spacing: 0.6px;
+      color: var(--emerald-dark);
+      word-break: break-all;
+    }
+    .key-meta { font-size: 12px; color: var(--muted); }
+    .btn-sm {
+      flex: 1;
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--text);
+      font-weight: 700;
+      font-size: 13px;
+      padding: 9px 10px;
+      border-radius: 10px;
+      cursor: pointer;
+      text-decoration: none;
+      text-align: center;
+    }
+    .btn-wa { background: var(--wa); border-color: var(--wa); color: #fff; }
+    input[type="text"] {
+      width: 100%;
+      padding: 12px;
+      border-radius: 12px;
+      border: 1.5px solid var(--border);
+      font-family: ui-monospace, monospace;
+      font-size: 15px;
+      text-transform: uppercase;
+    }
+    .status { font-size: 13px; font-weight: 700; }
+    .ok { color: var(--emerald-dark); }
+    .err { color: var(--danger); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hero">
+      <div class="hero-top">
+        <span class="badge">OFFLINE 100%</span>
+        <span class="badge">TSENAKELY V3</span>
+      </div>
+      <h1>Mamorona Kaody Lisansa</h1>
+      <p>Andrana 7 andro • Voahidy amin'ny ID Mpanjifa na fitaovana 3.</p>
+    </div>
+
+    <div class="card">
+      <div class="label">1. ID Mpanjifa</div>
+      <input type="text" id="deviceIdInput" placeholder="Ohatra: K7M9P2 (avelao foana raha 3 fitaovana)" oninput="generateKeys()" />
+
+      <div class="label">2. Karazana Tolotra</div>
+      <div class="grid-2" id="planGrid">
+        <button class="choice active" data-plan="1V" data-label="1 Volana (30 andro)" onclick="selectPlan(this)">
+          <span class="title">1 Volana</span>
+          <span class="sub">30 andro (1V)</span>
+        </button>
+        <button class="choice" data-plan="3V" data-label="3 Volana (90 andro)" onclick="selectPlan(this)">
+          <span class="title">3 Volana</span>
+          <span class="sub">90 andro (3V)</span>
+        </button>
+        <button class="choice" data-plan="1T" data-label="1 Taona (365 andro)" onclick="selectPlan(this)">
+          <span class="title">1 Taona</span>
+          <span class="sub">365 andro (1T)</span>
+        </button>
+        <button class="choice" data-plan="MK" data-label="Mandrakizay" onclick="selectPlan(this)">
+          <span class="title">Mandrakizay</span>
+          <span class="sub">Tsy tapitra (MK)</span>
+        </button>
+      </div>
+
+      <div class="label">3. Fampiasana</div>
+      <div class="grid-2" id="usesGrid">
+        <button class="choice active" data-uses="1" onclick="selectUses(this)">
+          <span class="title">Indray ampiasaina</span>
+          <span class="sub">Voahidy amin'ny ID</span>
+        </button>
+        <button class="choice" data-uses="3" onclick="selectUses(this)">
+          <span class="title">Azo ampiasaina 3</span>
+          <span class="sub">ID iray na fitaovana 3</span>
+        </button>
+      </div>
+
+      <div class="label">4. Isan'ny kaody</div>
+      <div class="row" id="countGrid">
+        <button class="count-btn active" data-count="1" onclick="selectCount(this)">1</button>
+        <button class="count-btn" data-count="3" onclick="selectCount(this)">3</button>
+        <button class="count-btn" data-count="5" onclick="selectCount(this)">5</button>
+      </div>
+
+      <button class="btn-primary" onclick="generateKeys()">Hamorona Kaody Lisansa</button>
+      <div id="genError" class="status err"></div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content: space-between;">
+        <div class="label">Vokatra</div>
+        <span id="copyToast" class="status ok"></span>
+      </div>
+      <div class="keys-list" id="keysList"></div>
+    </div>
+
+    <div class="card">
+      <div class="label">Fanamarinana Kaody (Verifier)</div>
+      <input type="text" id="verifyInput" placeholder="TSN-1V1-XXXX-XXXXXX" oninput="checkKeyInput()" />
+      <input type="text" id="verifyIdInput" placeholder="ID Mpanjifa (ohatra: K7M9P2)" oninput="checkKeyInput()" />
+      <div id="verifyResult" class="status"></div>
+    </div>
+  </div>
+
+  <script>
+    const SECRET_SALT = "TSENAKELY2026";
+    const MULTI3_TARGET = "MULTI3";
+    const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    const PLAN_NAMES = {
+      "1V": "1 Volana (30 andro)",
+      "3V": "3 Volana (90 andro)",
+      "1T": "1 Taona (365 andro)",
+      "MK": "Mandrakizay"
+    };
+
+    let selectedPlan = "1V";
+    let selectedPlanLabel = "1 Volana (30 andro)";
+    let selectedUses = 1;
+    let selectedCount = 1;
+
+    function normalizeId(raw) {
+      return (raw || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+    }
+
+    function sha256Hex(ascii) {
+      function rightRotate(value, amount) {
+        return (value >>> amount) | (value << (32 - amount));
+      }
+      const mathPow = Math.pow;
+      const maxWord = mathPow(2, 32);
+      let result = "";
+      const words = [];
+      const asciiBitLength = ascii.length * 8;
+      const hash = [];
+      const k = [];
+      let primeCounter = 0;
+      const isComposite = {};
+      for (let candidate = 2; primeCounter < 64; candidate++) {
+        if (!isComposite[candidate]) {
+          for (let i = 0; i < 313; i += candidate) isComposite[i] = candidate;
+          hash[primeCounter] = (mathPow(candidate, 0.5) * maxWord) | 0;
+          k[primeCounter++] = (mathPow(candidate, 1 / 3) * maxWord) | 0;
+        }
+      }
+      ascii += "\x80";
+      while ((ascii.length % 64) - 56) ascii += "\x00";
+      for (let i = 0; i < ascii.length; i++) {
+        const j = ascii.charCodeAt(i);
+        words[i >> 2] |= j << (((3 - i) % 4) * 8);
+      }
+      words[words.length] = (asciiBitLength / maxWord) | 0;
+      words[words.length] = asciiBitLength;
+      for (let j = 0; j < words.length; ) {
+        const w = words.slice(j, (j += 16));
+        const oldHash = hash.slice(0);
+        for (let i = 0; i < 64; i++) {
+          const w15 = w[i - 15], w2 = w[i - 2];
+          const a = hash[0], e = hash[4];
+          const temp1 =
+            hash[7] +
+            (rightRotate(e, 6) ^ rightRotate(e, 11) ^ rightRotate(e, 25)) +
+            ((e & hash[5]) ^ (~e & hash[6])) +
+            k[i] +
+            (w[i] =
+              i < 16
+                ? w[i]
+                : (w[i - 16] +
+                    (rightRotate(w15, 7) ^ rightRotate(w15, 18) ^ (w15 >>> 3)) +
+                    w[i - 7] +
+                    (rightRotate(w2, 17) ^ rightRotate(w2, 19) ^ (w2 >>> 10))) |
+                  0);
+          const temp2 =
+            (rightRotate(a, 2) ^ rightRotate(a, 13) ^ rightRotate(a, 22)) +
+            ((a & hash[1]) ^ (a & hash[2]) ^ (hash[1] & hash[2]));
+          hash.unshift((temp1 + temp2) | 0);
+          hash[4] = (hash[4] + temp1) | 0;
+          hash.pop();
+        }
+        for (let i = 0; i < 8; i++) hash[i] = (hash[i] + oldHash[i]) | 0;
+      }
+      for (let i = 0; i < 8; i++) {
+        for (let j = 3; j + 1; j--) {
+          const b = (hash[i] >> (j * 8)) & 255;
+          result += (b < 16 ? "0" : "") + b.toString(16);
+        }
+      }
+      return result.toUpperCase();
+    }
+
+    function computeSignature(tierAndUses, targetId, nonce) {
+      const payload = `TSN-KEY-V3:${tierAndUses.toUpperCase()}:${targetId.toUpperCase()}:${nonce.toUpperCase()}:${SECRET_SALT}`;
+      return sha256Hex(payload).slice(0, 6);
+    }
+
+    function randomNonce(len) {
+      const arr = new Uint8Array(len);
+      if (window.crypto && window.crypto.getRandomValues) {
+        window.crypto.getRandomValues(arr);
+      } else {
+        for (let i = 0; i < len; i++) arr[i] = Math.floor(Math.random() * 256);
+      }
+      let out = "";
+      for (let i = 0; i < len; i++) out += ALPHABET[arr[i] % ALPHABET.length];
+      return out;
+    }
+
+    function selectPlan(btn) {
+      document.querySelectorAll("#planGrid .choice").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      selectedPlan = btn.dataset.plan;
+      selectedPlanLabel = btn.dataset.label;
+      generateKeys();
+    }
+
+    function selectUses(btn) {
+      document.querySelectorAll("#usesGrid .choice").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      selectedUses = parseInt(btn.dataset.uses, 10) || 1;
+      generateKeys();
+    }
+
+    function selectCount(btn) {
+      document.querySelectorAll("#countGrid .count-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      selectedCount = parseInt(btn.dataset.count, 10) || 1;
+      generateKeys();
+    }
+
+    function copyText(text) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).catch(() => {});
+      }
+      const toast = document.getElementById("copyToast");
+      toast.textContent = "Nadika: " + text;
+      setTimeout(() => { toast.textContent = ""; }, 2500);
+    }
+
+    function generateKeys() {
+      const list = document.getElementById("keysList");
+      const err = document.getElementById("genError");
+      list.innerHTML = "";
+      err.textContent = "";
+
+      const cleanId = normalizeId(document.getElementById("deviceIdInput").value);
+      if (selectedUses === 1 && !cleanId) {
+        err.textContent = "Ampidiro ny ID Mpanjifa raha hanao kaody indray ampiasaina (1).";
+        return;
+      }
+
+      const target = cleanId || MULTI3_TARGET;
+      const targetLabel = cleanId || "Fitaovana 3 (Rehetra)";
+      const usesLabel = selectedUses >= 3 ? "Azo ampiasaina 3" : "Indray ampiasaina";
+
+      for (let i = 0; i < selectedCount; i++) {
+        const nonce = randomNonce(4);
+        const tierAndUses = `${selectedPlan}${selectedUses}`;
+        const sig = computeSignature(tierAndUses, target, nonce);
+        const key = `TSN-${tierAndUses}-${nonce}-${sig}`;
+        const waMsg = encodeURIComponent(
+          `Lisansa Tsenakely (${selectedPlanLabel} - ${usesLabel})\nID Mpanjifa: ${targetLabel}\nKaody: ${key}`
+        );
+
+        const div = document.createElement("div");
+        div.className = "key-item";
+        div.innerHTML = `
+          <div class="key-code">${key}</div>
+          <div class="key-meta">${selectedPlanLabel} • ${usesLabel} • ID: ${targetLabel}</div>
+          <div class="row">
+            <button class="btn-sm" onclick="copyText('${key}')">Adika (Copy)</button>
+            <a class="btn-sm btn-wa" href="https://wa.me/?text=${waMsg}">Alefa WhatsApp</a>
+          </div>
+        `;
+        list.appendChild(div);
+      }
+    }
+
+    function checkKeyInput() {
+      const raw = document.getElementById("verifyInput").value.trim().toUpperCase();
+      const idRaw = normalizeId(document.getElementById("verifyIdInput").value);
+      const out = document.getElementById("verifyResult");
+      if (!raw) { out.textContent = ""; return; }
+      const parts = raw.split("-");
+      if (parts.length !== 4 || parts[0] !== "TSN" || parts[1].length !== 3 || parts[2].length !== 4) {
+        out.className = "status err";
+        out.textContent = "Endrika tsy mety (TSN-XXXX-XXXX-XXXXXX)";
+        return;
+      }
+      const tier = parts[1].slice(0, 2);
+      const uses = parts[1][2];
+      if (!PLAN_NAMES[tier] || (uses !== "1" && uses !== "3")) {
+        out.className = "status err";
+        out.textContent = "Tolotra na isan'ny fampiasana tsy fantatra";
+        return;
+      }
+      const matchDevice = idRaw && parts[3] === computeSignature(parts[1], idRaw, parts[2]);
+      const matchMulti = uses === "3" && parts[3] === computeSignature(parts[1], MULTI3_TARGET, parts[2]);
+      if (matchDevice || matchMulti) {
+        out.className = "status ok";
+        out.textContent = `MANANKERY: ${PLAN_NAMES[tier]} • ${uses === "3" ? "Azo ampiasaina 3" : "Indray ampiasaina"}`;
+      } else {
+        out.className = "status err";
+        out.textContent = idRaw ? "Kaody diso na tsy mifanaraka amin'io ID io" : "Ampidiro ny ID Mpanjifa hanamarinana";
+      }
+    }
+
+    generateKeys();
+  </script>
+</body>
+</html>
