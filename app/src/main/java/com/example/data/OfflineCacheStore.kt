@@ -124,7 +124,7 @@ class OfflineCacheStore(context: Context) {
         } else {
             existingArr
         }
-        prefs.edit().putString(PENDING_SMS_QUEUE_KEY, trimmed.toString()).apply()
+        prefs.edit().putString(PENDING_SMS_QUEUE_KEY, trimmed.toString()).commit()
     }
 
     @Synchronized

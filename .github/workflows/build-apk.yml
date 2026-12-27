@@ -41,7 +41,7 @@ jobs:
           fi
           SHA1=$(keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android | grep "SHA1:" | awk '{print $2}')
           echo "Using APK Signing SHA1: $SHA1"
-          echo "Expected SHA1:          DE:50:FC:F7:88:87:4B:49:A1:33:59:56:77:37:60:53:3E:33:70:B3"
+          echo "Registered Firebase SHA1s include: 79:67:25:94:6F:FE:A3:6E:B3:60:1E:B9:44:75:45:D4:34:10:0B:BF and DE:50:FC:F7:88:87:4B:49:A1:33:59:56:77:37:60:53:3E:33:70:B3"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4

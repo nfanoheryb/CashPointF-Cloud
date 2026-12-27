@@ -122,6 +122,8 @@ class CashPointViewModel(
     private var deviceActivatedLocallyAtMs: Long = 0L
     private var autoSmsSyncJob: Job? = null
     private var hasAutoSyncedAfterUnlock: Boolean = false
+    @Volatile private var pendingResyncRequested: Boolean = false
+    @Volatile private var pendingResyncScanInbox: Boolean = false
 
     init {
         viewModelScope.launch {
@@ -189,7 +191,7 @@ class CashPointViewModel(
                         profile != null -> {
                             offlineCache.saveAccount(currentUserId, profile)
                             _account.value = profile
-                            if (!_isOnline.value && alreadyUnlocked) {
+                            if (alreadyUnlocked) {
                                 _gateState.value = AccountGateState.Unlocked
                                 startLiveObservers()
                             } else {
@@ -642,7 +644,11 @@ class CashPointViewModel(
      */
     fun autoSyncSms(scanInbox: Boolean = true) {
         if (_gateState.value !is AccountGateState.Unlocked) return
-        if (autoSmsSyncJob?.isActive == true) return
+        if (autoSmsSyncJob?.isActive == true) {
+            pendingResyncRequested = true
+            if (scanInbox) pendingResyncScanInbox = true
+            return
+        }
         autoSmsSyncJob = viewModelScope.launch {
             val queued = withContext(Dispatchers.IO) { offlineCache.readPendingSmsQueue() }
             val hasReadSms = ContextCompat.checkSelfPermission(
@@ -654,7 +660,7 @@ class CashPointViewModel(
                 SmsReader.readInboxTransactions(
                     context = appCtx,
                     sinceDays = 7,
-                    maxMessages = 200,
+                    maxMessages = 600,
                 ).getOrElse { emptyList() }
             } else {
                 emptyList()
@@ -759,6 +765,15 @@ class CashPointViewModel(
                         "SMS vaovao $count voatahiry ho azy!"
                     }
                 }
+            }.onFailure { err ->
+                Log.w("CashPointVM", "Auto SMS sync failed", err)
+            }
+
+            if (pendingResyncRequested) {
+                val rescan = pendingResyncScanInbox
+                pendingResyncRequested = false
+                pendingResyncScanInbox = false
+                autoSyncSms(scanInbox = rescan)
             }
         }
     }
