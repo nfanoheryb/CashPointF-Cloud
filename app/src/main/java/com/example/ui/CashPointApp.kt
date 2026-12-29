@@ -448,9 +448,6 @@ fun AuthenticatedCashPointApp(
                                 smsTime = smsTime,
                                 balanceAfter = balanceAfter,
                             ) { showEditor = false }
-                        },
-                        onDelete = { txId ->
-                            viewModel.deleteTransaction(txId) { showEditor = false }
                         }
                     )
                 }

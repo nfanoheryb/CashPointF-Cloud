@@ -835,22 +835,6 @@ class CashPointRepository(
         }
     }
 
-    suspend fun deleteTransaction(txId: String, isOnline: Boolean = true): Result<Boolean> {
-        val uid = auth.currentUser?.uid
-        val path = "users/${uid ?: "unauthenticated"}/transactions/$txId"
-        return try {
-            val activeUid = requireUserId()
-            require(txId.isNotBlank())
-            val queued = transactionsCol(activeUid).document(txId).delete().awaitOrQueueOffline(isOnline)
-            Result.success(queued)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, path)
-            Result.failure(e)
-        }
-    }
-
     /**
      * Deletes all transactions and daily closings stored under the signed-in Gmail user.
      * Preserves account profile (ID/password/shop), license, tariff config, and active devices.

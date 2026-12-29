@@ -24,7 +24,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material3.Button
@@ -38,7 +37,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -86,7 +84,6 @@ fun TransactionEditorSheet(
         smsTime: String?,
         balanceAfter: Long?,
     ) -> Unit,
-    onDelete: (String) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -148,17 +145,6 @@ fun TransactionEditorSheet(
                     style = MaterialTheme.typography.headlineSmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                if (editingTx != null) {
-                    TextButton(
-                        onClick = { onDelete(editingTx.id) },
-                        enabled = !isBusy,
-                        modifier = Modifier.testTag("delete_tx_button")
-                    ) {
-                        Icon(Icons.Filled.Delete, contentDescription = "Fafao", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Fafao", color = MaterialTheme.colorScheme.error)
-                    }
-                }
             }
 
             // Operator Selector

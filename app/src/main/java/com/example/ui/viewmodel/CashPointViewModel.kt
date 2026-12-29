@@ -889,27 +889,6 @@ class CashPointViewModel(
         }
     }
 
-    fun deleteTransaction(txId: String, onDone: () -> Unit) {
-        viewModelScope.launch {
-            _isBusy.value = true
-            val res = repository.deleteTransaction(txId, isOnline = _isOnline.value)
-            _isBusy.value = false
-            res.fold(
-                onSuccess = { queuedOffline ->
-                    _feedbackMessage.value = if (queuedOffline) {
-                        "Voafafa offline — halefa cloud rehefa misy data."
-                    } else {
-                        "Voafafa tao amin'ny cloud."
-                    }
-                    onDone()
-                },
-                onFailure = { error ->
-                    _feedbackMessage.value = error.localizedMessage ?: "Tsy voafafa."
-                }
-            )
-        }
-    }
-
     fun clearAllCloudData(onDone: () -> Unit = {}) {
         viewModelScope.launch {
             _isBusy.value = true
