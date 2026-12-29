@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.cashpointf.kqmzvx"
     minSdk = 24
     targetSdk = 37
-    versionCode = 10
-    versionName = "1.9"
+    versionCode = 11
+    versionName = "1.10"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

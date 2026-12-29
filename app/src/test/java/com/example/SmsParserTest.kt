@@ -736,4 +736,36 @@ class SmsParserTest {
         assertEquals(0L, orangeOnly.totalFrais)
         assertEquals(100_000L, orangeOnly.operatorSummaries[0].volume) // summary keeps all 3 ops
     }
+
+    @Test
+    fun transactionNoteSenderPhoneRoundTrip() {
+        val inNote = com.example.data.buildTransactionNote(
+            isTransfer = true,
+            isTransferIn = true,
+            senderPhone = "034 12 345 67",
+            rawNote = "",
+        )
+        assertEquals("Afindra Miditra (azo) · Mandefa: 034 12 345 67", inNote)
+        assertEquals("034 12 345 67", com.example.data.extractSenderPhone(inNote))
+        assertEquals("Afindra Miditra (azo)", com.example.data.stripSenderPhone(inNote))
+
+        val outNote = com.example.data.buildTransactionNote(
+            isTransfer = true,
+            isTransferIn = false,
+            senderPhone = "033 16 027 33",
+            rawNote = inNote.orEmpty(),
+        )
+        assertEquals("Afindra Mivoaka · Mandefa: 033 16 027 33", outNote)
+        assertEquals("033 16 027 33", com.example.data.extractSenderPhone(outNote))
+        assertEquals("Afindra Mivoaka", com.example.data.stripSenderPhone(outNote))
+
+        // Long note stays within Firestore's 160-char rule limit
+        val capped = com.example.data.buildTransactionNote(
+            isTransfer = true,
+            isTransferIn = false,
+            senderPhone = "034 12 345 67",
+            rawNote = "a".repeat(200),
+        )
+        assertTrue(capped != null && capped.length <= 160)
+    }
 }

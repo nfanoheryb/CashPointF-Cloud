@@ -705,7 +705,27 @@ private fun TableDataRow(
                 )
             }
             TableBodyCell(tx.smsRef.orEmpty().ifBlank { "—" }, 148)
-            TableBodyCell(tx.customerRef.ifBlank { "Mpanjifa" }, 140)
+            val senderPhone = com.example.data.extractSenderPhone(tx.note)
+            if (senderPhone.isNotEmpty()) {
+                Column(modifier = Modifier.width(140.dp)) {
+                    Text(
+                        text = tx.customerRef.ifBlank { "Mpanjifa" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Mandefa: $senderPhone",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            } else {
+                TableBodyCell(tx.customerRef.ifBlank { "Mpanjifa" }, 140)
+            }
             TableBodyCell(
                 listOfNotNull(tx.dateKey.takeLast(5), tx.smsTime?.takeIf(String::isNotBlank)).joinToString(" "),
                 96

@@ -851,6 +851,55 @@ class CashPointRepository(
         }
     }
 
+    /**
+     * Deletes all transactions and daily closings stored under the signed-in Gmail user.
+     * Preserves account profile (ID/password/shop), license, tariff config, and active devices.
+     */
+    suspend fun clearAllCloudData(isOnline: Boolean = true): Result<Pair<Int, Boolean>> {
+        val uid = auth.currentUser?.uid
+        val path = "users/${uid ?: "unauthenticated"}/transactions"
+        return try {
+            val activeUid = requireUserId()
+            val txRefs = run {
+                val snap = if (isOnline) {
+                    withTimeoutOrNull(SERVER_TIMEOUT_MS) {
+                        transactionsCol(activeUid).get().await()
+                    } ?: transactionsCol(activeUid).get(Source.CACHE).await()
+                } else {
+                    transactionsCol(activeUid).get(Source.CACHE).await()
+                }
+                snap.documents.map { it.reference }
+            }
+            val closingRefs = run {
+                val snap = if (isOnline) {
+                    withTimeoutOrNull(SERVER_TIMEOUT_MS) {
+                        closingsCol(activeUid).get().await()
+                    } ?: closingsCol(activeUid).get(Source.CACHE).await()
+                } else {
+                    closingsCol(activeUid).get(Source.CACHE).await()
+                }
+                snap.documents.map { it.reference }
+            }
+            val allRefs = txRefs + closingRefs
+            if (allRefs.isEmpty()) return Result.success(0 to false)
+
+            var queuedOffline = false
+            allRefs.chunked(400).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { ref -> batch.delete(ref) }
+                if (batch.commit().awaitOrQueueOffline(isOnline)) {
+                    queuedOffline = true
+                }
+            }
+            Result.success(allRefs.size to queuedOffline)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
     // --- Daily Closings ---
 
     fun observeClosings(userId: String): Flow<List<DailyClosing>> = flow {

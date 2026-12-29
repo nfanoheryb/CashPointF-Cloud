@@ -29,6 +29,7 @@ import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DeleteSweep
 import com.example.BuildConfig
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Key
@@ -116,6 +117,7 @@ fun SettingsScreen(
     onOpenSmsImport: () -> Unit,
     onOpenTariffTable: () -> Unit,
     onRestoreBackupJson: (String) -> Unit,
+    onClearCloudData: () -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -128,6 +130,7 @@ fun SettingsScreen(
     var showPinSetupDialog by remember { mutableStateOf(false) }
     var showDisablePinDialog by remember { mutableStateOf(false) }
     var showLicenseDialog by remember { mutableStateOf(false) }
+    var showClearCloudDialog by remember { mutableStateOf(false) }
     var generatedRecoveryCode by remember { mutableStateOf<String?>(null) }
 
     val devicesList = (activeDevicesState as? UiState.Success)?.data ?: emptyList()
@@ -628,6 +631,22 @@ fun SettingsScreen(
                         Spacer(Modifier.width(8.dp))
                         Text("Hampiditra Tahiry (JSON)")
                     }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                    OutlinedButton(
+                        onClick = { showClearCloudDialog = true },
+                        enabled = !isBusy,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("clear_cloud_data_button")
+                    ) {
+                        Icon(Icons.Filled.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Fafao ny tahiry ao amin'ny Gmail", maxLines = 1)
+                    }
                 }
             }
         }
@@ -734,6 +753,50 @@ fun SettingsScreen(
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
         }
+    }
+
+    if (showClearCloudDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearCloudDialog = false },
+            icon = {
+                Icon(
+                    imageVector = Icons.Filled.DeleteSweep,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error
+                )
+            },
+            title = { Text("Hamafa ny tahiry ao amin'ny Gmail?") },
+            text = {
+                Text(
+                    "Hofafana tanteraka ny fifanakalozana (${transactions.size}) sy ny famaranana rehetra ao amin'ny kaonty ${account?.gmail.orEmpty().ifBlank { "Gmail" }}.\n\n" +
+                        "Tsy voafafa ny ID, tenimiafina, tarifa ary lisansa. Soso-kevitra: tehirizo JSON aloha raha mbola ilaina."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showClearCloudDialog = false
+                        onClearCloudData()
+                    },
+                    enabled = !isBusy,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    modifier = Modifier.testTag("confirm_clear_cloud_data_button")
+                ) {
+                    Text("Fafao avokoa")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showClearCloudDialog = false },
+                    modifier = Modifier.testTag("cancel_clear_cloud_data_button")
+                ) {
+                    Text("Aoka ihany")
+                }
+            }
+        )
     }
 
     if (showEditShopDialog && account != null) {

@@ -243,7 +243,7 @@ fun SmsImportScreen(
                             val pendingSel = newSelectedItems.count { it.needsFraisReview }
                             Text(
                                 text = if (pendingSel > 0) "$pendingSel mila ahitsy sarany (tsindrio ny penina)"
-                                else "Tehirizo ao amin'ny cloud",
+                                else "Tehirizo",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (pendingSel > 0) Color(0xFFB45309)
                                 else MaterialTheme.colorScheme.onSurfaceVariant

@@ -650,130 +650,130 @@ class CashPointViewModel(
             return
         }
         autoSmsSyncJob = viewModelScope.launch {
-            val queued = withContext(Dispatchers.IO) { offlineCache.readPendingSmsQueue() }
-            val hasReadSms = ContextCompat.checkSelfPermission(
-                appCtx,
-                Manifest.permission.READ_SMS
-            ) == PackageManager.PERMISSION_GRANTED
+            var currentScanInbox = scanInbox
+            while (true) {
+                val queued = withContext(Dispatchers.IO) { offlineCache.readPendingSmsQueue() }
+                val hasReadSms = ContextCompat.checkSelfPermission(
+                    appCtx,
+                    Manifest.permission.READ_SMS
+                ) == PackageManager.PERMISSION_GRANTED
 
-            val inboxItems = if (scanInbox && hasReadSms) {
-                SmsReader.readInboxTransactions(
-                    context = appCtx,
-                    sinceDays = 7,
-                    maxMessages = 600,
-                ).getOrElse { emptyList() }
-            } else {
-                emptyList()
-            }
-
-            val candidates = LinkedHashMap<String, ParsedSmsTransaction>()
-            for (item in queued) candidates[item.uniqueKey] = item
-            for (item in inboxItems) {
-                if (!candidates.containsKey(item.uniqueKey)) {
-                    candidates[item.uniqueKey] = item
+                val inboxItems = if (currentScanInbox && hasReadSms) {
+                    SmsReader.readInboxTransactions(
+                        context = appCtx,
+                        sinceDays = 7,
+                        maxMessages = 600,
+                    ).getOrElse { emptyList() }
+                } else {
+                    emptyList()
                 }
-            }
 
-            if (candidates.isEmpty()) return@launch
-
-            val existingList = (_transactions.value as? UiState.Success)?.data ?: emptyList()
-
-            // Auto-repair any existing rows saved by older versions with truncated spaced frais (e.g. "1 900" -> "1")
-            if (scanInbox && inboxItems.isNotEmpty() && existingList.isNotEmpty()) {
-                val inboxByRef = HashMap<String, ParsedSmsTransaction>(inboxItems.size)
-                for (sms in inboxItems) {
-                    val r = sms.smsRef.trim().uppercase()
-                    if (r.isNotEmpty() && sms.frais >= 100L) {
-                        inboxByRef[r] = sms
+                val candidates = LinkedHashMap<String, ParsedSmsTransaction>()
+                for (item in queued) candidates[item.uniqueKey] = item
+                for (item in inboxItems) {
+                    if (!candidates.containsKey(item.uniqueKey)) {
+                        candidates[item.uniqueKey] = item
                     }
                 }
-                if (inboxByRef.isNotEmpty()) {
-                    val repairs = existingList.mapNotNull { tx ->
-                        val curFrais = tx.frais ?: 0L
-                        val refUpper = tx.smsRef.orEmpty().trim().uppercase()
-                        if (curFrais in 1L..99L && refUpper.isNotEmpty()) {
-                            val matched = inboxByRef[refUpper]
-                            if (matched != null && matched.frais >= 100L &&
-                                matched.frais.toString().startsWith(curFrais.toString())
-                            ) {
-                                tx to matched.frais
-                            } else null
-                        } else null
-                    }
-                    if (repairs.isNotEmpty()) {
-                        repository.batchRepairFrais(
-                            repairs = repairs,
-                            tariffConfig = _tariffConfig.value,
-                            deviceId = currentDeviceId,
-                            isOnline = _isOnline.value,
-                        ).onSuccess { fixed ->
-                            if (fixed > 0) {
-                                _feedbackMessage.value = "Sarany diso taloha $fixed nahitsy ho azy!"
+
+                if (candidates.isNotEmpty()) {
+                    val existingList = (_transactions.value as? UiState.Success)?.data ?: emptyList()
+
+                    // Auto-repair any existing rows saved by older versions with truncated spaced frais (e.g. "1 900" -> "1")
+                    if (currentScanInbox && inboxItems.isNotEmpty() && existingList.isNotEmpty()) {
+                        val inboxByRef = HashMap<String, ParsedSmsTransaction>(inboxItems.size)
+                        for (sms in inboxItems) {
+                            val r = sms.smsRef.trim().uppercase()
+                            if (r.isNotEmpty() && sms.frais >= 100L) {
+                                inboxByRef[r] = sms
+                            }
+                        }
+                        if (inboxByRef.isNotEmpty()) {
+                            val repairs = existingList.mapNotNull { tx ->
+                                val curFrais = tx.frais ?: 0L
+                                val refUpper = tx.smsRef.orEmpty().trim().uppercase()
+                                if (curFrais in 1L..99L && refUpper.isNotEmpty()) {
+                                    val matched = inboxByRef[refUpper]
+                                    if (matched != null && matched.frais >= 100L &&
+                                        matched.frais.toString().startsWith(curFrais.toString())
+                                    ) {
+                                        tx to matched.frais
+                                    } else null
+                                } else null
+                            }
+                            if (repairs.isNotEmpty()) {
+                                repository.batchRepairFrais(
+                                    repairs = repairs,
+                                    tariffConfig = _tariffConfig.value,
+                                    deviceId = currentDeviceId,
+                                    isOnline = _isOnline.value,
+                                ).onSuccess { fixed ->
+                                    if (fixed > 0) {
+                                        _feedbackMessage.value = "Sarany diso taloha $fixed nahitsy ho azy!"
+                                    }
+                                }
                             }
                         }
                     }
-                }
-            }
 
-            val existingRefs = existingList
-                .mapNotNull { it.smsRef?.trim()?.uppercase()?.takeIf(String::isNotEmpty) }
-                .toHashSet()
-            val existingFingerprints = existingList
-                .map { "${it.operator}_${it.amount}_${it.dateKey}_${it.smsTime.orEmpty()}" }
-                .toHashSet()
-            val processedKeys = offlineCache.getProcessedSmsKeys(currentUserId)
+                    val existingRefs = existingList
+                        .mapNotNull { it.smsRef?.trim()?.uppercase()?.takeIf(String::isNotEmpty) }
+                        .toHashSet()
+                    val existingFingerprints = existingList
+                        .map { "${it.operator}_${it.amount}_${it.dateKey}_${it.smsTime.orEmpty()}" }
+                        .toHashSet()
+                    val processedKeys = offlineCache.getProcessedSmsKeys(currentUserId)
 
-            val newItems = candidates.values.filter { sms ->
-                val refUpper = sms.smsRef.trim().uppercase()
-                val fingerprint = "${sms.operator.name}_${sms.amount}_${sms.dateKey}_${sms.smsTime}"
-                val dedupKey = smsDedupKey(sms)
-                val alreadyInCloud = (refUpper.isNotEmpty() && refUpper in existingRefs) ||
-                    fingerprint in existingFingerprints
-                val alreadyProcessed = dedupKey in processedKeys || sms.uniqueKey in processedKeys
-                !alreadyInCloud && !alreadyProcessed
-            }
-
-            val queuedKeys = queued.map { it.uniqueKey }.toSet()
-            if (newItems.isEmpty()) {
-                if (queuedKeys.isNotEmpty()) {
-                    withContext(Dispatchers.IO) { offlineCache.clearPendingSmsQueue(queuedKeys) }
-                }
-                return@launch
-            }
-
-            val accId = _account.value?.accountId ?: "CPF-CLOUD"
-            val online = _isOnline.value
-            val res = repository.importParsedSmsTransactions(
-                items = newItems,
-                accountId = accId,
-                deviceId = currentDeviceId,
-                tariffConfig = _tariffConfig.value,
-                isOnline = online,
-            )
-            res.onSuccess { (count, queuedOffline) ->
-                val doneKeys = newItems.flatMap { listOf(it.uniqueKey, smsDedupKey(it)) }
-                withContext(Dispatchers.IO) {
-                    offlineCache.markSmsKeysProcessed(currentUserId, doneKeys)
-                    if (queuedKeys.isNotEmpty()) {
-                        offlineCache.clearPendingSmsQueue(queuedKeys)
+                    val newItems = candidates.values.filter { sms ->
+                        val refUpper = sms.smsRef.trim().uppercase()
+                        val fingerprint = "${sms.operator.name}_${sms.amount}_${sms.dateKey}_${sms.smsTime}"
+                        val dedupKey = smsDedupKey(sms)
+                        val alreadyInCloud = (refUpper.isNotEmpty() && refUpper in existingRefs) ||
+                            fingerprint in existingFingerprints
+                        val alreadyProcessed = dedupKey in processedKeys || sms.uniqueKey in processedKeys
+                        !alreadyInCloud && !alreadyProcessed
                     }
-                }
-                if (count > 0) {
-                    _feedbackMessage.value = if (queuedOffline || !online) {
-                        "SMS vaovao $count voatahiry ho azy (offline)!"
+
+                    val queuedKeys = queued.map { it.uniqueKey }.toSet()
+                    if (newItems.isEmpty()) {
+                        if (queuedKeys.isNotEmpty()) {
+                            withContext(Dispatchers.IO) { offlineCache.clearPendingSmsQueue(queuedKeys) }
+                        }
                     } else {
-                        "SMS vaovao $count voatahiry ho azy!"
+                        val accId = _account.value?.accountId ?: "CPF-CLOUD"
+                        val online = _isOnline.value
+                        val res = repository.importParsedSmsTransactions(
+                            items = newItems,
+                            accountId = accId,
+                            deviceId = currentDeviceId,
+                            tariffConfig = _tariffConfig.value,
+                            isOnline = online,
+                        )
+                        res.onSuccess { (count, queuedOffline) ->
+                            val doneKeys = newItems.flatMap { listOf(it.uniqueKey, smsDedupKey(it)) }
+                            withContext(Dispatchers.IO) {
+                                offlineCache.markSmsKeysProcessed(currentUserId, doneKeys)
+                                if (queuedKeys.isNotEmpty()) {
+                                    offlineCache.clearPendingSmsQueue(queuedKeys)
+                                }
+                            }
+                            if (count > 0) {
+                                _feedbackMessage.value = if (queuedOffline || !online) {
+                                    "SMS vaovao $count voatahiry ho azy (offline)!"
+                                } else {
+                                    "SMS vaovao $count voatahiry ho azy!"
+                                }
+                            }
+                        }.onFailure { err ->
+                            Log.w("CashPointVM", "Auto SMS sync failed", err)
+                        }
                     }
                 }
-            }.onFailure { err ->
-                Log.w("CashPointVM", "Auto SMS sync failed", err)
-            }
 
-            if (pendingResyncRequested) {
-                val rescan = pendingResyncScanInbox
+                if (!pendingResyncRequested) break
+                currentScanInbox = pendingResyncScanInbox
                 pendingResyncRequested = false
                 pendingResyncScanInbox = false
-                autoSyncSms(scanInbox = rescan)
             }
         }
     }
@@ -905,6 +905,27 @@ class CashPointViewModel(
                 },
                 onFailure = { error ->
                     _feedbackMessage.value = error.localizedMessage ?: "Tsy voafafa."
+                }
+            )
+        }
+    }
+
+    fun clearAllCloudData(onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.clearAllCloudData(isOnline = _isOnline.value)
+            _isBusy.value = false
+            res.fold(
+                onSuccess = { (count, queuedOffline) ->
+                    _feedbackMessage.value = when {
+                        count == 0 -> "Tsy misy tahiry hofafana ao amin'ny Gmail."
+                        queuedOffline -> "Voafafa offline ny tahiry ($count) — hofafana ao amin'ny cloud rehefa misy data."
+                        else -> "Voafafa avokoa ny tahiry ao amin'ny Gmail ($count)!"
+                    }
+                    onDone()
+                },
+                onFailure = { error ->
+                    _feedbackMessage.value = error.localizedMessage ?: "Tsy voafafa ny tahiry."
                 }
             )
         }

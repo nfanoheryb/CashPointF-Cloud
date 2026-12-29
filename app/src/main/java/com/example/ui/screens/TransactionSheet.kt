@@ -1,7 +1,15 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,8 +19,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -20,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -50,11 +57,14 @@ import com.example.data.CashTransaction
 import com.example.data.TariffConfig
 import com.example.data.TariffTables
 import com.example.data.TxType
+import com.example.data.buildTransactionNote
+import com.example.data.extractSenderPhone
 import com.example.data.isIncomingTransfer
+import com.example.data.stripSenderPhone
 import com.example.data.todayDateKey
 import com.example.ui.components.formatAriary
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun TransactionEditorSheet(
     editingTx: CashTransaction?,
@@ -85,11 +95,12 @@ fun TransactionEditorSheet(
     var isTransferIn by remember(editingTx) { mutableStateOf(editingTx?.isIncomingTransfer() == true) }
     var dateKey by remember(editingTx) { mutableStateOf(editingTx?.dateKey ?: todayDateKey()) }
     var customerRef by remember(editingTx) { mutableStateOf(editingTx?.customerRef ?: "") }
+    var senderPhone by remember(editingTx) { mutableStateOf(extractSenderPhone(editingTx?.note)) }
     var amountText by remember(editingTx) { mutableStateOf(editingTx?.amount?.takeIf { it > 0L }?.toString() ?: "") }
     var commissionText by remember(editingTx) { mutableStateOf(editingTx?.commission?.toString() ?: "") }
     var fraisText by remember(editingTx) { mutableStateOf((editingTx?.frais ?: 0L).toString()) }
     var smsRef by remember(editingTx) { mutableStateOf(editingTx?.smsRef ?: "") }
-    var note by remember(editingTx) { mutableStateOf(editingTx?.note ?: "") }
+    var note by remember(editingTx) { mutableStateOf(stripSenderPhone(editingTx?.note)) }
     var validationError by remember { mutableStateOf<String?>(null) }
 
     val parsedAmount = amountText.toLongOrNull() ?: 0L
@@ -166,13 +177,14 @@ fun TransactionEditorSheet(
                 }
             }
 
-            // Type Selector
+            // Type Selector (FlowRow keeps all 5 types visible without clipping Dépôt)
             Text("Karazany", style = MaterialTheme.typography.labelLarge)
-            LazyRow(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
-                items(TxType.entries) { type ->
+                TxType.entries.forEach { type ->
                     val label = when (type) {
                         TxType.CREDIT -> "Fahana"
                         TxType.JIRAMA -> "Faktiora"
@@ -187,38 +199,88 @@ fun TransactionEditorSheet(
                 }
             }
 
-            // Transfert direction selector
-            if (selectedType == TxType.TRANSFERT) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = isTransferIn,
-                        onClick = {
-                            isTransferIn = true
-                            if (note.isBlank() || note.contains("Mivoaka", ignoreCase = true) || note.contains("nalefa", ignoreCase = true)) {
-                                note = "Afindra Miditra (azo)"
-                            }
-                        },
-                        label = { Text("Afindra Miditra (azo)") },
-                        modifier = Modifier.weight(1f)
-                    )
-                    FilterChip(
-                        selected = !isTransferIn,
-                        onClick = {
-                            isTransferIn = false
-                            if (note.isBlank() || note.contains("azo", ignoreCase = true) || note.contains("Miditra", ignoreCase = true)) {
-                                note = "Afindra Mivoaka"
-                            }
-                        },
-                        label = { Text("Afindra Mivoaka") },
-                        modifier = Modifier.weight(1f)
-                    )
+            // Expandable Afindra choices (direction + sender number) revealed only when Afindra is selected
+            AnimatedVisibility(
+                visible = selectedType == TxType.TRANSFERT,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Safidy Afindra",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilterChip(
+                                selected = isTransferIn,
+                                onClick = {
+                                    isTransferIn = true
+                                    if (note.isBlank() || note.contains("Mivoaka", ignoreCase = true) || note.contains("nalefa", ignoreCase = true)) {
+                                        note = "Afindra Miditra (azo)"
+                                    }
+                                },
+                                label = { Text("Afindra Miditra (azo)", maxLines = 1) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("tx_transfer_in_chip")
+                            )
+                            FilterChip(
+                                selected = !isTransferIn,
+                                onClick = {
+                                    isTransferIn = false
+                                    if (note.isBlank() || note.contains("azo", ignoreCase = true) || note.contains("Miditra", ignoreCase = true)) {
+                                        note = "Afindra Mivoaka"
+                                    }
+                                },
+                                label = { Text("Afindra Mivoaka", maxLines = 1) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("tx_transfer_out_chip")
+                            )
+                        }
+                        OutlinedTextField(
+                            value = senderPhone,
+                            onValueChange = { senderPhone = it.take(32) },
+                            label = { Text("Laharana mandefa (tsy voatery)") },
+                            placeholder = { Text("ohatra: 034 12 345 67") },
+                            leadingIcon = {
+                                Icon(Icons.Outlined.Phone, contentDescription = null, modifier = Modifier.size(18.dp))
+                            },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("tx_sender_phone_input")
+                        )
+                    }
                 }
             }
 
             OutlinedTextField(
                 value = customerRef,
                 onValueChange = { customerRef = it.take(60) },
-                label = { Text("Laharana na anaran'ny mpanjifa") },
+                label = {
+                    Text(
+                        if (selectedType == TxType.TRANSFERT && !isTransferIn) {
+                            "Laharana mandray / anaran'ny mpanjifa"
+                        } else {
+                            "Laharana na anaran'ny mpanjifa"
+                        }
+                    )
+                },
                 placeholder = { Text("ohatra: 034 12 345 67") },
                 singleLine = true,
                 modifier = Modifier
@@ -360,13 +422,12 @@ fun TransactionEditorSheet(
                         validationError = "Ny endriky ny daty dia YYYY-MM-DD."
                         return@Button
                     }
-                    val finalNote = when {
-                        selectedType == TxType.TRANSFERT && isTransferIn && !note.contains("azo", ignoreCase = true) ->
-                            "Afindra Miditra (azo)"
-                        selectedType == TxType.TRANSFERT && !isTransferIn && note.contains("azo", ignoreCase = true) ->
-                            "Afindra Mivoaka"
-                        else -> note.takeIf { it.isNotBlank() }
-                    }
+                    val finalNote = buildTransactionNote(
+                        isTransfer = selectedType == TxType.TRANSFERT,
+                        isTransferIn = isTransferIn,
+                        senderPhone = if (selectedType == TxType.TRANSFERT) senderPhone else "",
+                        rawNote = note,
+                    )
                     validationError = null
                     onSave(
                         editingTx?.id,
@@ -395,7 +456,7 @@ fun TransactionEditorSheet(
                 } else {
                     Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Tehirizo ao amin'ny cloud", style = MaterialTheme.typography.titleMedium)
+                    Text("Tehirizo", style = MaterialTheme.typography.titleMedium)
                 }
             }
         }

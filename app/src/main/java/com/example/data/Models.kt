@@ -209,6 +209,55 @@ fun CashTransaction.displayCategoryLabel(): String = when (parsedType) {
     TxType.TRANSFERT -> if (isIncomingTransfer()) "Afindra Miditra" else "Afindra Mivoaka"
 }
 
+private val SENDER_PHONE_REGEX = Regex("""(?i)\bMandefa:\s*([^·|\n]+)""")
+
+fun extractSenderPhone(note: String?): String {
+    if (note.isNullOrBlank()) return ""
+    return SENDER_PHONE_REGEX.find(note)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+}
+
+fun stripSenderPhone(note: String?): String {
+    if (note.isNullOrBlank()) return ""
+    return note
+        .replace(SENDER_PHONE_REGEX, "")
+        .split('·')
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .joinToString(" · ")
+}
+
+fun buildTransactionNote(
+    isTransfer: Boolean,
+    isTransferIn: Boolean,
+    senderPhone: String,
+    rawNote: String,
+): String? {
+    val cleanBase = stripSenderPhone(rawNote)
+    val parts = mutableListOf<String>()
+    if (isTransfer) {
+        val base = when {
+            isTransferIn && !cleanBase.contains("azo", ignoreCase = true) ->
+                if (cleanBase.isBlank() ||
+                    cleanBase.equals("Afindra Mivoaka", ignoreCase = true) ||
+                    cleanBase.equals("Afindra Miditra", ignoreCase = true)
+                ) "Afindra Miditra (azo)" else "Afindra Miditra (azo) · $cleanBase"
+            !isTransferIn && (cleanBase.contains("azo", ignoreCase = true) || cleanBase.contains("Miditra", ignoreCase = true)) ->
+                "Afindra Mivoaka"
+            cleanBase.isNotBlank() -> cleanBase
+            isTransferIn -> "Afindra Miditra (azo)"
+            else -> "Afindra Mivoaka"
+        }
+        parts.add(base)
+    } else if (cleanBase.isNotBlank()) {
+        parts.add(cleanBase)
+    }
+    val trimmedSender = senderPhone.trim().take(32)
+    if (trimmedSender.isNotEmpty()) {
+        parts.add("Mandefa: $trimmedSender")
+    }
+    return parts.joinToString(" · ").take(160).takeIf { it.isNotBlank() }
+}
+
 fun todayDateKey(): String {
     val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
     return fmt.format(Date())

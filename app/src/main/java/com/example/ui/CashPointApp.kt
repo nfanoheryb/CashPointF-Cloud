@@ -361,6 +361,7 @@ fun AuthenticatedCashPointApp(
                                     },
                                     onOpenTariffTable = { showTariffTable = true },
                                     onRestoreBackupJson = viewModel::restoreBackupJson,
+                                    onClearCloudData = { viewModel.clearAllCloudData() },
                                     onSignOut = signOutAction
                                 )
                             }
